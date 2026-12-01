@@ -96,6 +96,10 @@ jobs:
           node-version: '22.x'
           cache: npm
       - run: npm ci
+      # The release job is skipped on pull requests. Keep this job on the same
+      # Node.js version so an incompatible semantic-release fails before merge.
+      - name: Check semantic-release starts
+        run: npx --no-install semantic-release --version
       - run: npm run build
       - run: |
           test -f dist/index.js
