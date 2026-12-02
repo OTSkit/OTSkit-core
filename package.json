@@ -5,6 +5,9 @@
     "node": ">=20.0.0"
   },
   "license": "MIT",
+  "publishConfig": {
+    "provenance": true
+  },
   "description": "OpenTimestamps core library — TypeScript, zero-dependency, fail-closed.",
   "keywords": [
     "otskit",
