@@ -244,6 +244,38 @@ describe('DetachedTimestampFile — block height limit (A4)', () => {
   });
 });
 
+describe('DetachedTimestampFile — major version is a single byte (A5)', () => {
+  const MAGIC_HEX = CANONICAL_OTS_HEX.slice(0, 62);
+  const BODY_HEX = CANONICAL_OTS_HEX.slice(64);
+
+  it('a version 1 spelled with a continuation byte is read as version 129 and rejected', () => {
+    const bad = hexToBytes(MAGIC_HEX + '8100' + BODY_HEX);
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(UnsupportedVersionError);
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(/version 129/);
+  });
+
+  it('a lone 0x80 after the magic is version 128, not a truncated number', () => {
+    const bad = hexToBytes(MAGIC_HEX + '80');
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(UnsupportedVersionError);
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(/version 128/);
+  });
+
+  it('version 0 is rejected', () => {
+    const bad = hexToBytes(MAGIC_HEX + '00' + BODY_HEX);
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(/version 0/);
+  });
+
+  it('a file that ends right after the magic is truncated, not a bad version', () => {
+    const bad = hexToBytes(MAGIC_HEX);
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TruncatedStreamError);
+  });
+
+  it('a version 1 file is written with the single byte 0x01 after the magic', () => {
+    const bytes = DetachedTimestampFile.deserialize(hexToBytes(CANONICAL_OTS_HEX)).serializeToBytes();
+    expect(bytesToHex(bytes).slice(62, 64)).toBe('01');
+  });
+});
+
 describe('DetachedTimestampFile — equals', () => {
   it('ficheros iguales → true', () => {
     const mk = () => {

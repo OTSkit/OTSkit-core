@@ -17,7 +17,7 @@ const HEADER_MAGIC = new Uint8Array([
   0x00, 0x00, 0x50, 0x72, 0x6f, 0x6f, 0x66, 0x00, 0xbf, 0x89, 0xe2, 0xe8, 0x84, 0xe8, 0x92, 0x94,
 ]);
 
-/** Only major version 1 is supported (no minor version, on purpose). */
+/** Only major version 1 is supported (no minor version, on purpose). It is one fixed byte, not a varuint. */
 const MAJOR_VERSION = 1;
 
 /**
@@ -52,7 +52,7 @@ export class DetachedTimestampFile {
   /** Writes the `.ots` file into the context: magic → version → op → digest → tree. */
   serialize(ctx: StreamSerializationContext): void {
     ctx.writeBytes(HEADER_MAGIC);
-    ctx.writeVaruint(MAJOR_VERSION);
+    ctx.writeByte(MAJOR_VERSION);
     this.fileHashOp.serialize(ctx);
     ctx.writeBytes(this.timestamp.msg);
     this.timestamp.serialize(ctx);
@@ -75,7 +75,7 @@ export class DetachedTimestampFile {
     }
     const ctx = new StreamDeserializationContext(input);
     ctx.assertMagic(HEADER_MAGIC);
-    const major = ctx.readVaruint();
+    const major = ctx.readByte();
     if (major !== MAJOR_VERSION) {
       throw new UnsupportedVersionError(`unsupported .ots major version ${major}`);
     }
