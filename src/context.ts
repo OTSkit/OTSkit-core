@@ -45,9 +45,11 @@ export class StreamDeserializationContext {
     return this.read(1)[0]!;
   }
 
-  /** LEB128 varuint: 7 bits per byte, bit 7 = continuation. */
+  /**
+   * LEB128 varuint: 7 bits per byte, bit 7 = continuation. Padded (non-minimal) encodings are
+   * read, as every OpenTimestamps reader does; `strict` refuses them.
+   */
   readVaruint(options?: { strict?: boolean }): number {
-    const startOffset = this.#counter;
     let value = 0;
     let shift = 0;
     let byte: number;
@@ -62,13 +64,9 @@ export class StreamDeserializationContext {
       }
       shift += 7;
     } while (byte & 0x80);
-    if (options?.strict) {
-      const bytesRead = this.#counter - startOffset;
-      const reenc = new StreamSerializationContext();
-      reenc.writeVaruint(value);
-      if (reenc.length !== bytesRead) {
-        throw new NonCanonicalVaruintError('varuint encoding is not minimal (overlong)');
-      }
+    // Minimal form: only a single-byte varuint may end in 0x00. `shift` is 7 after one byte.
+    if (options?.strict && shift > 7 && byte === 0) {
+      throw new NonCanonicalVaruintError('varuint encoding is not minimal (overlong)');
     }
     return value;
   }

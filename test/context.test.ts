@@ -171,6 +171,51 @@ describe('readVaruint modo strict (L3)', () => {
       NonCanonicalVaruintError,
     );
   });
+
+  it.each([
+    [127, [0xff, 0x00]],
+    [128, [0x80, 0x81, 0x00]],
+    [1, [0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00]],
+  ])('a padded encoding of %i is read by default and refused in strict mode (A6)', (value, bytes) => {
+    const lenient = de(new Uint8Array(bytes));
+    expect(lenient.readVaruint()).toBe(value);
+    expect(lenient.counter).toBe(bytes.length);
+    expect(() => de(new Uint8Array(bytes)).readVaruint({ strict: true })).toThrow(
+      expect.objectContaining({ name: 'NonCanonicalVaruintError', code: 'OTS_NON_CANONICAL_VARUINT' }),
+    );
+  });
+
+  it('strict mode reports a truncated or overflowing varuint as such, not as padding (A6)', () => {
+    expect(() => de(new Uint8Array([0x80])).readVaruint({ strict: true })).toThrow(TruncatedStreamError);
+    const tenBytes = new Uint8Array([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00]);
+    expect(() => de(tenBytes).readVaruint({ strict: true })).toThrow(VaruintOverflowError);
+  });
+
+  it('strict mode accepts everything writeVaruint emits (property, A6)', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }), (n) => {
+        const s = ser();
+        s.writeVaruint(n);
+        expect(de(s.getOutput()).readVaruint({ strict: true })).toBe(n);
+      }),
+    );
+  });
+
+  it('any padding keeps the value by default and is refused in strict mode (property, A6)', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 2 ** 32 }), fc.integer({ min: 1, max: 4 }), (n, padding) => {
+        const s = ser();
+        s.writeVaruint(n);
+        const minimal = s.getOutput();
+        const padded = new Uint8Array(minimal.length + padding).fill(0x80, minimal.length - 1);
+        padded.set(minimal.subarray(0, -1));
+        padded[minimal.length - 1] = minimal[minimal.length - 1]! | 0x80;
+        padded[padded.length - 1] = 0x00;
+        expect(de(padded).readVaruint()).toBe(n);
+        expect(() => de(padded).readVaruint({ strict: true })).toThrow(NonCanonicalVaruintError);
+      }),
+    );
+  });
 });
 
 describe('read con length negativo', () => {

@@ -375,6 +375,25 @@ describe('Timestamp — keccak256 branches (A8)', () => {
   });
 });
 
+describe('Timestamp — padded varuints are read like the reference does (A6)', () => {
+  const BITCOIN = '0588960d73d71901';
+  const PENDING = '83dfe30d2ef90c8e';
+  const URI = bytesToHex(new TextEncoder().encode('https://a.b'));
+
+  it.each([
+    ['block height', `00${BITCOIN}028100`, `00${BITCOIN}0101`],
+    ['attestation payload length', `00${BITCOIN}810001`, `00${BITCOIN}0101`],
+    ['append argument length', `f08100aa00${BITCOIN}0101`, `f001aa00${BITCOIN}0101`],
+    ['pending URI length', `00${PENDING}0d8b00${URI}`, `00${PENDING}0c0b${URI}`],
+  ])('a padded %s gives the same tree and is rewritten in minimal form', (_field, padded, minimal) => {
+    const ctx = de(hexToBytes(padded));
+    const ts = Timestamp.deserialize(ctx, MSG32);
+    ctx.assertEof();
+    expect(ts.equals(Timestamp.deserialize(de(hexToBytes(minimal)), MSG32))).toBe(true);
+    expect(bytesToHex(new Uint8Array(reserialize(ts)))).toBe(minimal);
+  });
+});
+
 describe('Timestamp — block height limit (A4)', () => {
   it('an attestation built by hand with a height of 2**32 is not added', () => {
     const ts = new Timestamp(MSG32);
