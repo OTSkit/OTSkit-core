@@ -217,6 +217,18 @@ describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation (M3)', 
   });
 });
 
+describe('DetachedTimestampFile — repeated attestation (A3)', () => {
+  it('a file that writes the same attestation twice is read as one and written back as the canonical file', () => {
+    const header = CANONICAL_OTS_HEX.slice(0, 33 * 2 + 32 * 2);
+    const attestation = CANONICAL_OTS_HEX.slice(header.length);
+    const twice = hexToBytes(header + 'ff' + attestation + attestation);
+    const dtf = DetachedTimestampFile.deserialize(twice);
+    expect(dtf.timestamp.attestations.length).toBe(1);
+    expect(bytesToHex(dtf.serializeToBytes())).toBe(CANONICAL_OTS_HEX);
+    expect(dtf.equals(canonicalDtf())).toBe(true);
+  });
+});
+
 describe('DetachedTimestampFile — equals', () => {
   it('ficheros iguales → true', () => {
     const mk = () => {

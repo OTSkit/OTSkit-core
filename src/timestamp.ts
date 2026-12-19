@@ -7,7 +7,6 @@ import {
   deserializeAttestation,
   serializeAttestation,
   compareAttestations,
-  attestationsEqual,
   verifyBitcoinAttestation,
 } from './notary.js';
 import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
@@ -46,6 +45,13 @@ function opKey(op: Op): string {
   return bytesToHex(opToBytes(op));
 }
 
+/** Key of an attestation for a node's set: hex of its serialization (tag + content). */
+function attestationKey(att: Attestation): string {
+  const ctx = new StreamSerializationContext();
+  serializeAttestation(ctx, att);
+  return bytesToHex(ctx.getOutput());
+}
+
 const NO_ARG = new Uint8Array(0);
 
 /**
@@ -69,7 +75,11 @@ function compareOps(a: Op, b: Op): number {
 export class Timestamp {
   /** Digest of this node (defensive copy, shares no memory with the input). */
   readonly msg: Uint8Array;
-  readonly #attestations: Attestation[] = [];
+  /**
+   * Direct attestations indexed by their serialization: a node holds each one once,
+   * as python-opentimestamps does with a set, however it arrives (added, read or merged).
+   */
+  readonly #attestations = new Map<string, Attestation>();
   /** Branches indexed by the canonical (hex) serialization of their op. */
   readonly #ops = new Map<string, Branch>();
 
@@ -85,10 +95,13 @@ export class Timestamp {
 
   /** Direct seals over `msg`. Read-only array; use `addAttestation()` to add. */
   get attestations(): ReadonlyArray<Attestation> {
-    return Object.freeze(this.#attestations.slice());
+    return Object.freeze([...this.#attestations.values()]);
   }
 
-  /** Adds an attestation, validating that its `kind` is one of the known types. */
+  /**
+   * Adds an attestation, validating that its `kind` is one of the known types.
+   * One the node already holds (same tag and content) is not added again.
+   */
   addAttestation(att: Attestation): void {
     if (att == null || typeof att !== 'object') {
       throw new TypeError('addAttestation requires a valid Attestation object');
@@ -97,7 +110,14 @@ export class Timestamp {
     if (kind !== 'pending' && kind !== 'bitcoin' && kind !== 'litecoin' && kind !== 'unknown') {
       throw new TypeError(`addAttestation: unknown kind '${String(kind)}'`);
     }
-    this.#attestations.push(att);
+    this.#keepAttestation(att);
+  }
+
+  #keepAttestation(att: Attestation): void {
+    const key = attestationKey(att);
+    if (!this.#attestations.has(key)) {
+      this.#attestations.set(key, att);
+    }
   }
 
   /** The digest of this node (a copy: mutating the result does not affect the tree). */
@@ -135,7 +155,8 @@ export class Timestamp {
 
   #deserializeElement(ctx: StreamDeserializationContext, tag: number, depth: number): void {
     if (tag === 0x00) {
-      this.#attestations.push(deserializeAttestation(ctx));
+      // A repeated attestation carries nothing else, so it is read as one (an op is rejected).
+      this.#keepAttestation(deserializeAttestation(ctx));
       return;
     }
     const op = Op.deserializeFromTag(ctx, tag);
@@ -163,7 +184,7 @@ export class Timestamp {
    * so re-serializing a file written by another tool may reorder its siblings.
    */
   serialize(ctx: StreamSerializationContext): void {
-    const attestations = [...this.#attestations].sort(compareAttestations);
+    const attestations = [...this.#attestations.values()].sort(compareAttestations);
     const branches = [...this.#ops.values()].sort((a, b) => compareOps(a.op, b.op));
     const total = attestations.length + branches.length;
     if (total === 0) {
@@ -225,10 +246,8 @@ export class Timestamp {
     if (!bytesEqual(this.msg, other.msg)) {
       throw new MergeError('cannot merge timestamps for different messages');
     }
-    for (const attestation of other.#attestations) {
-      if (!this.#attestations.some((existing) => attestationsEqual(existing, attestation))) {
-        this.#attestations.push(attestation);
-      }
+    for (const attestation of other.#attestations.values()) {
+      this.#keepAttestation(attestation);
     }
     for (const { op, stamp } of other.#ops.values()) {
       const key = opKey(op);
@@ -244,7 +263,7 @@ export class Timestamp {
   /** All attestations in the tree with their node's msg (no data loss). */
   allAttestations(): Array<{ msg: Uint8Array; attestation: Attestation }> {
     const result: Array<{ msg: Uint8Array; attestation: Attestation }> = [];
-    for (const attestation of this.#attestations) {
+    for (const attestation of this.#attestations.values()) {
       result.push({ msg: this.msg.slice(), attestation });
     }
     for (const { stamp } of this.#ops.values()) {
@@ -292,7 +311,7 @@ export class Timestamp {
 
   /** Sub-timestamps that hold direct attestations. */
   directlyVerified(): Timestamp[] {
-    if (this.attestations.length > 0) {
+    if (this.#attestations.size > 0) {
       return [this];
     }
     const result: Timestamp[] = [];
@@ -322,13 +341,11 @@ export class Timestamp {
     if (!bytesEqual(this.msg, other.msg)) {
       return false;
     }
-    if (this.#attestations.length !== other.#attestations.length) {
+    if (this.#attestations.size !== other.#attestations.size) {
       return false;
     }
-    const ours = [...this.#attestations].sort(compareAttestations);
-    const theirs = [...other.#attestations].sort(compareAttestations);
-    for (let i = 0; i < ours.length; i++) {
-      if (!attestationsEqual(ours[i]!, theirs[i]!)) {
+    for (const key of this.#attestations.keys()) {
+      if (!other.#attestations.has(key)) {
         return false;
       }
     }

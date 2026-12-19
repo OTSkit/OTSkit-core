@@ -343,6 +343,103 @@ describe('Timestamp — serialize / deserialize', () => {
   });
 });
 
+// ─── A3: a node holds each attestation once ───────────────────────────────────
+
+describe('Timestamp — a node holds each attestation once (A3)', () => {
+  it('adding the same attestation twice keeps one', () => {
+    const ts = new Timestamp(MSG32);
+    ts.addAttestation(makeBitcoin(5));
+    ts.addAttestation(makeBitcoin(5));
+    expect(ts.attestations).toEqual([makeBitcoin(5)]);
+  });
+
+  // Two copies of Bitcoin(5) in one node, and the bytes python-opentimestamps
+  // (0.4.5 and 0.5.0) writes back after reading them.
+  const TWICE = hexToBytes('ff000588960d73d719010105000588960d73d719010105');
+  const ONCE = Array.from(hexToBytes('000588960d73d719010105'));
+
+  it('a node written with the same attestation twice is read as one and written back once', () => {
+    const ctx = de(TWICE);
+    const ts = Timestamp.deserialize(ctx, MSG32);
+    ctx.assertEof();
+    expect(ts.attestations).toEqual([makeBitcoin(5)]);
+    expect(reserialize(ts)).toEqual(ONCE);
+  });
+
+  it('the same node is equal and writes the same bytes whether it was added, read or merged', () => {
+    const added = new Timestamp(MSG32);
+    added.addAttestation(makeBitcoin(5));
+    const read = Timestamp.deserialize(de(TWICE), MSG32);
+    const merged = new Timestamp(MSG32);
+    merged.merge(read);
+    merged.merge(added);
+    for (const ts of [read, merged]) {
+      expect(ts.equals(added)).toBe(true);
+      expect(added.equals(ts)).toBe(true);
+      expect(reserialize(ts)).toEqual(ONCE);
+    }
+  });
+
+  it('a repeated attestation is read as one even when another sits between the copies', () => {
+    const att = (a: Attestation): number[] => {
+      const sc = new StreamSerializationContext();
+      serializeAttestation(sc, a);
+      return [0x00, ...Array.from(sc.getOutput())];
+    };
+    const bytes = [0xff, ...att(makeBitcoin(5)), 0xff, ...att(makeBitcoin(6)), ...att(makeBitcoin(5))];
+    expect(Timestamp.deserialize(de(bytes), MSG32).attestations).toEqual([makeBitcoin(5), makeBitcoin(6)]);
+  });
+
+  it('attestations that differ in chain, height, uri, tag or payload are all kept', () => {
+    const tagA = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const tagB = new Uint8Array([8, 7, 6, 5, 4, 3, 2, 1]);
+    const different = [
+      makeBitcoin(5),
+      makeBitcoin(6),
+      makeLitecoin(5),
+      makePending('https://a.example.com'),
+      makePending('https://b.example.com'),
+      makeUnknown(tagA, new Uint8Array([1])),
+      makeUnknown(tagA, new Uint8Array([2])),
+      makeUnknown(tagB, new Uint8Array([1])),
+    ];
+    const ts = new Timestamp(MSG32);
+    for (const attestation of different) ts.addAttestation(attestation);
+    expect(ts.attestations.length).toBe(different.length);
+  });
+
+  it('equal content in separate objects is the same attestation, for every kind', () => {
+    const tag = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const makers = [
+      () => makeLitecoin(5),
+      () => makePending('https://a.example.com'),
+      () => makeUnknown(tag, new Uint8Array([1])),
+    ];
+    for (const make of makers) {
+      const ts = new Timestamp(MSG32);
+      ts.addAttestation(make());
+      ts.addAttestation(make());
+      expect(ts.attestations).toEqual([make()]);
+    }
+  });
+
+  it('the same attestation on two different nodes stays on both', () => {
+    const ts = new Timestamp(MSG32);
+    ts.addAttestation(makeBitcoin(5));
+    ts.add(new OpSHA256()).addAttestation(makeBitcoin(5));
+    expect(ts.allAttestations().length).toBe(2);
+    expect(Timestamp.deserialize(de(reserialize(ts)), MSG32).allAttestations().length).toBe(2);
+  });
+
+  it('nodes holding different attestations are not equal', () => {
+    const a = new Timestamp(MSG32);
+    a.addAttestation(makeBitcoin(5));
+    const b = new Timestamp(MSG32);
+    b.addAttestation(makeBitcoin(6));
+    expect(a.equals(b)).toBe(false);
+  });
+});
+
 // ─── Task 5: merge / add ───────────────────────────────────────────────────────
 
 describe('Timestamp — merge / add', () => {
