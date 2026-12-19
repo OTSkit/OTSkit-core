@@ -3,7 +3,6 @@ import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { DeserializationError, InvalidUriError, VerificationError } from './errors.js';
 import { bytesEqual, compareBytes, textToBytes, hexToBytes } from './utils.js';
-import { CALENDAR_ALLOWLIST } from './calendars.js';
 
 const TAG_SIZE = 8;
 const MAX_PAYLOAD_SIZE = 8192;
@@ -12,48 +11,6 @@ const MAX_URI_LENGTH = 1000;
 const ALLOWED_URI_CHARS = new Set(
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._/:',
 );
-
-// CALENDAR_ALLOWLIST now lives in ./calendars.ts (single source of truth) and is
-// re-exported below to preserve the existing `@otskit/core` import surface.
-// The consumer (@otskit/client) must also resolve DNS and reject
-// private/loopback/link-local ranges before fetching.
-export { CALENDAR_ALLOWLIST };
-
-/**
- * Validates a calendar URI before using it in a network request.
- * Requires HTTPS, no credentials, no query string or fragment, and a host matching
- * the allowlist (defaults to `CALENDAR_ALLOWLIST`).
- * @throws InvalidUriError on any violation
- */
-export function parseCalendarUri(
-  uri: string,
-  allowedHosts: ReadonlyArray<RegExp> = CALENDAR_ALLOWLIST,
-): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(uri);
-  } catch (cause) {
-    throw new InvalidUriError(`calendar URI is not a valid URL: ${uri}`, { cause });
-  }
-  if (parsed.protocol !== 'https:') {
-    throw new InvalidUriError(`calendar URI must use HTTPS; got '${parsed.protocol}'`);
-  }
-  if (parsed.username || parsed.password) {
-    throw new InvalidUriError('calendar URI must not contain credentials');
-  }
-  if (parsed.search) {
-    throw new InvalidUriError('calendar URI must not contain a query string');
-  }
-  if (parsed.hash) {
-    throw new InvalidUriError('calendar URI must not contain a fragment');
-  }
-  if (!allowedHosts.some((re) => re.test(parsed.hostname))) {
-    throw new InvalidUriError(
-      `calendar URI host '${parsed.hostname}' is not in the allowed calendar list`,
-    );
-  }
-  return parsed.href;
-}
 
 const PENDING_TAG = new Uint8Array([0x83, 0xdf, 0xe3, 0x0d, 0x2e, 0xf9, 0x0c, 0x8e]);
 const BITCOIN_TAG = new Uint8Array([0x05, 0x88, 0x96, 0x0d, 0x73, 0xd7, 0x19, 0x01]);
