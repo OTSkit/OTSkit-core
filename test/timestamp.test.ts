@@ -166,6 +166,93 @@ describe('Timestamp — serialize / deserialize', () => {
     expect(reserialize(build('ab'))).toEqual(reserialize(build('ba')));
   });
 
+  // Leaf written by hand: 0x00 + Bitcoin tag + 1-byte payload holding the height.
+  const btcLeaf = (height: number): number[] => [
+    0x00, 0x05, 0x88, 0x96, 0x0d, 0x73, 0xd7, 0x19, 0x01, 0x01, height,
+  ];
+
+  it('sibling appends are written by argument bytes, not by argument length', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpAppend(new Uint8Array([0xff]))).addAttestation(makeBitcoin(1));
+    ts.add(new OpAppend(new Uint8Array([0x00, 0x00]))).addAttestation(makeBitcoin(2));
+    expect(reserialize(ts)).toEqual([
+      0xff, 0xf0, 0x02, 0x00, 0x00, ...btcLeaf(2),
+      0xf0, 0x01, 0xff, ...btcLeaf(1),
+    ]);
+  });
+
+  it('sibling prepends are written by argument bytes, not by argument length', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpPrepend(new Uint8Array([0xff]))).addAttestation(makeBitcoin(1));
+    ts.add(new OpPrepend(new Uint8Array([0x00, 0x00]))).addAttestation(makeBitcoin(2));
+    expect(reserialize(ts)).toEqual([
+      0xff, 0xf1, 0x02, 0x00, 0x00, ...btcLeaf(2),
+      0xf1, 0x01, 0xff, ...btcLeaf(1),
+    ]);
+  });
+
+  it('an argument that is a prefix of its sibling is written first', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpAppend(new Uint8Array([0x00, 0x00]))).addAttestation(makeBitcoin(2));
+    ts.add(new OpAppend(new Uint8Array([0x00]))).addAttestation(makeBitcoin(1));
+    expect(reserialize(ts)).toEqual([
+      0xff, 0xf0, 0x01, 0x00, ...btcLeaf(1),
+      0xf0, 0x02, 0x00, 0x00, ...btcLeaf(2),
+    ]);
+  });
+
+  it('branches with different tags are written by tag before any argument', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpPrepend(new Uint8Array([0x00]))).addAttestation(makeBitcoin(3));
+    ts.add(new OpAppend(new Uint8Array([0xff]))).addAttestation(makeBitcoin(2));
+    ts.add(new OpSHA256()).addAttestation(makeBitcoin(1));
+    expect(reserialize(ts)).toEqual([
+      0xff, 0x08, ...btcLeaf(1),
+      0xff, 0xf0, 0x01, 0xff, ...btcLeaf(2),
+      0xf1, 0x01, 0x00, ...btcLeaf(3),
+    ]);
+  });
+
+  it('insertion order of appends of different lengths does not change the bytes', () => {
+    const args = [[0xff], [0x00, 0x00], [0x80, 0x01, 0x02], [0x7f]];
+    const build = (order: number[][]): number[] => {
+      const ts = new Timestamp(MSG32);
+      for (const arg of order) ts.add(new OpAppend(new Uint8Array(arg))).addAttestation(makeBitcoin(arg.length));
+      return reserialize(ts);
+    };
+    expect(build([...args].reverse())).toEqual(build(args));
+    expect(build(args).slice(0, 5)).toEqual([0xff, 0xf0, 0x02, 0x00, 0x00]);
+  });
+
+  it('two custom operations sharing a tag are written in a stable order', () => {
+    class OpCustom extends Op {
+      readonly tag = 0x99;
+      readonly tagName = 'custom';
+      readonly #suffix: number;
+      constructor(suffix: number) {
+        super();
+        this.#suffix = suffix;
+      }
+      call(msg: Uint8Array): Uint8Array {
+        return new Uint8Array([...msg, this.#suffix]);
+      }
+      serialize(ctx: StreamSerializationContext): void {
+        ctx.writeByte(this.tag);
+        ctx.writeByte(this.#suffix);
+      }
+      equals(other: Op): boolean {
+        return other instanceof OpCustom && other.#suffix === this.#suffix;
+      }
+    }
+    const build = (order: number[]): number[] => {
+      const ts = new Timestamp(MSG32);
+      for (const suffix of order) ts.add(new OpCustom(suffix)).addAttestation(makeBitcoin(suffix));
+      return reserialize(ts);
+    };
+    expect(build([2, 1])).toEqual(build([1, 2]));
+    expect(build([2, 1])).toEqual([0xff, 0x99, 0x01, ...btcLeaf(1), 0x99, 0x02, ...btcLeaf(2)]);
+  });
+
   it('depth under the limit (256) → OK', () => {
     const bytes = new Uint8Array([...new Array(256).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
     expect(() => Timestamp.deserialize(de(bytes), MSG32)).not.toThrow();

@@ -1,6 +1,6 @@
 // src/timestamp.ts
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { Op } from './ops.js';
+import { Op, OpBinary } from './ops.js';
 import {
   type Attestation,
   type BitcoinAttestation,
@@ -44,6 +44,22 @@ function opToBytes(op: Op): Uint8Array {
 /** Canonical key of an op for the branch map: hex of its serialization. */
 function opKey(op: Op): string {
   return bytesToHex(opToBytes(op));
+}
+
+const NO_ARG = new Uint8Array(0);
+
+/**
+ * Write order of sibling branches, the one python-opentimestamps uses: by tag,
+ * then by raw argument bytes (a shorter argument that is a prefix goes first).
+ * Custom ops sharing a tag fall back to their serialized bytes, so the order
+ * never depends on insertion.
+ */
+function compareOps(a: Op, b: Op): number {
+  return (
+    a.tag - b.tag ||
+    compareBytes(a instanceof OpBinary ? a.arg : NO_ARG, b instanceof OpBinary ? b.arg : NO_ARG) ||
+    compareBytes(opToBytes(a), opToBytes(b))
+  );
 }
 
 /**
@@ -135,12 +151,15 @@ export class Timestamp {
     this.#ops.set(opKey(op), { op, stamp });
   }
 
-  /** Serializes this node in canonical order (byte-for-byte deterministic). */
+  /**
+   * Serializes this node in a deterministic order that does not depend on insertion:
+   * attestations first (by tag, then content), then branches (by op tag, then raw
+   * argument bytes), as python-opentimestamps writes them. Reading accepts any order,
+   * so re-serializing a file written by another tool may reorder its siblings.
+   */
   serialize(ctx: StreamSerializationContext): void {
     const attestations = [...this.#attestations].sort(compareAttestations);
-    const branches = [...this.#ops.values()].sort((a, b) =>
-      compareBytes(opToBytes(a.op), opToBytes(b.op)),
-    );
+    const branches = [...this.#ops.values()].sort((a, b) => compareOps(a.op, b.op));
     const total = attestations.length + branches.length;
     if (total === 0) {
       throw new EmptyTimestampError('an empty timestamp cannot be serialized');
