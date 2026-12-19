@@ -240,6 +240,10 @@ npm run coverage   # test coverage report
 
 All contributions must preserve the fail-closed philosophy: strict input validation at every boundary, no silent failures, no implicit type coercion.
 
+## Security
+
+To report a vulnerability, follow the [security policy](https://github.com/OTSkit/OTSkit-core/blob/main/SECURITY.md). Do not open a public issue.
+
 ## License
 
 MIT © OTSkit contributors — see [LICENSE](LICENSE).
