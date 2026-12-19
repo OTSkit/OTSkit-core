@@ -13,7 +13,7 @@ import {
   CALENDAR_ALLOWLIST,
 } from '../src/notary.js';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
-import { TruncatedStreamError, OversizedDataError, TrailingGarbageError } from '../src/errors.js';
+import { TruncatedStreamError, OversizedDataError, TrailingGarbageError, DeserializationError } from '../src/errors.js';
 import type { Attestation } from '../src/notary.js';
 
 describe('factories', () => {
@@ -170,6 +170,42 @@ const roundtrip = (att: Attestation): Attestation => {
   serializeAttestation(sc, att);
   return deserializeAttestation(new StreamDeserializationContext(sc.getOutput()));
 };
+
+// ─── A4: a block height fits in 32 bits ───────────────────────────────────────
+// Vectors run through python-opentimestamps 0.5.0: 2**32 - 1 is read, 2**32 and
+// 2**40 raise DeserializationError ("Block height too large").
+
+describe('block height limit (A4)', () => {
+  const HEIGHT_2_32 = [0x05, 0x80, 0x80, 0x80, 0x80, 0x10];
+
+  it('a bitcoin attestation with height 2**32 is rejected when read', () => {
+    expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, ...HEIGHT_2_32]))).toThrow(DeserializationError);
+    expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, ...HEIGHT_2_32]))).toThrow(/block height/);
+  });
+
+  it('a litecoin attestation with height 2**32 is rejected when read', () => {
+    expect(() => deserializeAttestation(de([...LITECOIN_TAG_BYTES, ...HEIGHT_2_32]))).toThrow(DeserializationError);
+    expect(() => deserializeAttestation(de([...LITECOIN_TAG_BYTES, ...HEIGHT_2_32]))).toThrow(/block height/);
+  });
+
+  it('height 2**32 - 1 is still read on both chains', () => {
+    const max = [0x05, 0xff, 0xff, 0xff, 0xff, 0x0f];
+    expect(deserializeAttestation(de([...BITCOIN_TAG_BYTES, ...max]))).toEqual(makeBitcoin(2 ** 32 - 1));
+    expect(deserializeAttestation(de([...LITECOIN_TAG_BYTES, ...max]))).toEqual(makeLitecoin(2 ** 32 - 1));
+  });
+
+  it('makeBitcoin and makeLitecoin reject a height of 2**32', () => {
+    expect(() => makeBitcoin(2 ** 32)).toThrow(RangeError);
+    expect(() => makeLitecoin(2 ** 32)).toThrow(RangeError);
+  });
+
+  it('an attestation built by hand with a height above the limit is not written', () => {
+    const tag = makeBitcoin(0).tag;
+    const sc = new StreamSerializationContext();
+    expect(() => serializeAttestation(sc, { kind: 'bitcoin', tag, height: 2 ** 40 })).toThrow(RangeError);
+    expect(() => serializeAttestation(sc, { kind: 'litecoin', tag: makeLitecoin(0).tag, height: 2 ** 32 })).toThrow(RangeError);
+  });
+});
 
 describe('serializeAttestation / round-trip', () => {
   it('pending byte-exacto', () => {

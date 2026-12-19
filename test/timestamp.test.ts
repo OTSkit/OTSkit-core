@@ -343,6 +343,17 @@ describe('Timestamp — serialize / deserialize', () => {
   });
 });
 
+// ─── A4: a block height fits in 32 bits ───────────────────────────────────────
+
+describe('Timestamp — block height limit (A4)', () => {
+  it('an attestation built by hand with a height of 2**32 is not added', () => {
+    const ts = new Timestamp(MSG32);
+    const tag = makeBitcoin(0).tag;
+    expect(() => ts.addAttestation({ kind: 'bitcoin', tag, height: 2 ** 32 })).toThrow(RangeError);
+    expect(ts.attestations).toEqual([]);
+  });
+});
+
 // ─── A3: a node holds each attestation once ───────────────────────────────────
 
 describe('Timestamp — a node holds each attestation once (A3)', () => {

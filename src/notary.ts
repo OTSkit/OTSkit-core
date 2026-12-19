@@ -1,6 +1,6 @@
 // src/notary.ts
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { InvalidUriError, VerificationError } from './errors.js';
+import { DeserializationError, InvalidUriError, VerificationError } from './errors.js';
 import { bytesEqual, compareBytes, textToBytes, hexToBytes } from './utils.js';
 import { CALENDAR_ALLOWLIST } from './calendars.js';
 
@@ -116,9 +116,21 @@ function decodeAndValidateUri(bytes: Uint8Array): string {
   return uri;
 }
 
+/** Highest block height an attestation can carry, as in python-opentimestamps 0.5.0. */
+const MAX_HEIGHT = 2 ** 32 - 1;
+
+/** Reads the block height of a blockchain attestation. */
+function readHeight(ctx: StreamDeserializationContext): number {
+  const height = ctx.readVaruint();
+  if (height > MAX_HEIGHT) {
+    throw new DeserializationError(`block height too large; ${height} > ${MAX_HEIGHT}`);
+  }
+  return height;
+}
+
 function checkHeight(height: number): void {
-  if (!Number.isSafeInteger(height) || height < 0) {
-    throw new RangeError(`block height must be a non-negative safe integer; got ${height}`);
+  if (!Number.isInteger(height) || height < 0 || height > MAX_HEIGHT) {
+    throw new RangeError(`block height must be an integer from 0 to ${MAX_HEIGHT}; got ${height}`);
   }
 }
 
@@ -166,9 +178,9 @@ export function deserializeAttestation(ctx: StreamDeserializationContext): Attes
     const uriBytes = payloadCtx.readVarbytes(MAX_URI_LENGTH).slice();
     attestation = { kind: 'pending', tag, uri: decodeAndValidateUri(uriBytes), uriBytes };
   } else if (bytesEqual(tag, BITCOIN_TAG)) {
-    attestation = { kind: 'bitcoin', tag, height: payloadCtx.readVaruint() };
+    attestation = { kind: 'bitcoin', tag, height: readHeight(payloadCtx) };
   } else if (bytesEqual(tag, LITECOIN_TAG)) {
-    attestation = { kind: 'litecoin', tag, height: payloadCtx.readVaruint() };
+    attestation = { kind: 'litecoin', tag, height: readHeight(payloadCtx) };
   } else {
     // Unknown tag: the whole payload is opaque; not parsed, no internal format required.
     return { kind: 'unknown', tag, payload: payload.slice() };
@@ -187,6 +199,8 @@ function serializePayload(ctx: StreamSerializationContext, att: Attestation): vo
       return;
     case 'bitcoin':
     case 'litecoin':
+      // Also guards attestations built by hand, which skip the factories.
+      checkHeight(att.height);
       ctx.writeVaruint(att.height);
       return;
     case 'unknown':

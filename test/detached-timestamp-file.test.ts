@@ -229,6 +229,21 @@ describe('DetachedTimestampFile — repeated attestation (A3)', () => {
   });
 });
 
+describe('DetachedTimestampFile — block height limit (A4)', () => {
+  const header = CANONICAL_OTS_HEX.slice(0, 33 * 2 + 32 * 2);
+  const bitcoin = (heightPayload: string) => hexToBytes(header + '00' + '0588960d73d71901' + heightPayload);
+
+  it('a file whose bitcoin attestation has height 2**32 is rejected', () => {
+    expect(() => DetachedTimestampFile.deserialize(bitcoin('058080808010'))).toThrow(DeserializationError);
+    expect(() => DetachedTimestampFile.deserialize(bitcoin('058080808010'))).toThrow(/block height/);
+  });
+
+  it('the same file with height 2**32 - 1 is read', () => {
+    const dtf = DetachedTimestampFile.deserialize(bitcoin('05ffffffff0f'));
+    expect(dtf.timestamp.attestations).toEqual([makeBitcoin(2 ** 32 - 1)]);
+  });
+});
+
 describe('DetachedTimestampFile — equals', () => {
   it('ficheros iguales → true', () => {
     const mk = () => {
