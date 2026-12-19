@@ -2,7 +2,7 @@
   "name": "@otskit/core",
   "version": "0.2.0",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.12.0"
   },
   "license": "MIT",
   "publishConfig": {

@@ -16,7 +16,7 @@ jobs:
       contents: read
     strategy:
       matrix:
-        node-version: [22.x, 24.x]
+        node-version: [22.x, 24.x, 26.x]
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@v2
@@ -105,6 +105,13 @@ jobs:
           test -f dist/index.js
           test -f dist/index.cjs
           test -f dist/index.d.ts
+      # Keep this version equal to the minimum in package.json "engines".
+      - name: Use minimum supported runtime
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22.12.0'
+      - name: Verify built ESM and CommonJS on the minimum Node.js
+        run: node scripts/runtime-smoke.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: dist

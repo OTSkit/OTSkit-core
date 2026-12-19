@@ -9,7 +9,7 @@
 [![npm version](https://img.shields.io/npm/v/@otskit/core.svg)](https://www.npmjs.com/package/@otskit/core)
 [![npm downloads](https://img.shields.io/npm/dt/@otskit/core.svg)](https://www.npmjs.com/package/@otskit/core)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-blue.svg)](https://www.typescriptlang.org/)
-[![Node ≥20](https://img.shields.io/badge/node-%3E%3D20-brightgreen)](https://nodejs.org)
+[![Node ≥22.12](https://img.shields.io/badge/node-%3E%3D22.12-brightgreen)](https://nodejs.org)
 [![Coverage](https://codecov.io/gh/OTSkit/OTSkit-core/branch/main/graph/badge.svg)](https://codecov.io/gh/OTSkit/OTSkit-core)
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=OTSkit_OTSkit-core&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=OTSkit_OTSkit-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -41,7 +41,7 @@ The next generation of [`@alexalves87/opentimestamps`](https://www.npmjs.com/pac
 npm install @otskit/core
 ```
 
-Requires Node.js ≥ 20.
+Requires Node.js ≥ 22.12. Tested on Node.js 22, 24 and 26.
 
 ---
 
