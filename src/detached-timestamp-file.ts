@@ -42,6 +42,7 @@ export class DetachedTimestampFile {
     }
     this.fileHashOp = fileHashOp;
     this.timestamp = timestamp;
+    Object.freeze(this);
   }
 
   /** Digest of the sealed file (defensive copy: mutating it does not affect the object). */

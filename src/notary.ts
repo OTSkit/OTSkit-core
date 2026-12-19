@@ -174,18 +174,37 @@ export function makeUnknown(tag: Uint8Array, payload: Uint8Array): UnknownAttest
     throw new TypeError('unknown attestation payload must be a Uint8Array');
   }
   checkPayloadSize(payload);
-  return { kind: 'unknown', tag: tag.slice(), payload: payload.slice() };
+  return { kind: 'unknown', tag: new Uint8Array(tag), payload: new Uint8Array(payload) };
+}
+
+/**
+ * A frozen copy that shares no memory with `att`. A Timestamp keeps one of these
+ * and hands out another, so no one outside can change what the tree holds.
+ * @internal
+ */
+export function copyAttestation(att: Attestation): Attestation {
+  const tag = new Uint8Array(att.tag);
+  switch (att.kind) {
+    case 'pending':
+      return Object.freeze({ kind: att.kind, tag, uri: att.uri, uriBytes: new Uint8Array(att.uriBytes) });
+    case 'bitcoin':
+    case 'litecoin':
+      return Object.freeze({ kind: att.kind, tag, height: att.height });
+    case 'unknown':
+      return Object.freeze({ kind: att.kind, tag, payload: new Uint8Array(att.payload) });
+  }
 }
 
 /** Deserializes an attestation: `tag[8] + varbytes(payload)`, payload parsed in an isolated sub-context. */
 export function deserializeAttestation(ctx: StreamDeserializationContext): Attestation {
-  const tag = ctx.read(TAG_SIZE).slice();
+  // `new Uint8Array(view)` and not `.slice()`: on a Node Buffer, slice() is a view of the input.
+  const tag = new Uint8Array(ctx.read(TAG_SIZE));
   const payload = ctx.readVarbytes(MAX_PAYLOAD_SIZE);
   const payloadCtx = new StreamDeserializationContext(payload);
 
   let attestation: Attestation;
   if (bytesEqual(tag, PENDING_TAG)) {
-    const uriBytes = payloadCtx.readVarbytes(MAX_URI_LENGTH).slice();
+    const uriBytes = new Uint8Array(payloadCtx.readVarbytes(MAX_URI_LENGTH));
     attestation = { kind: 'pending', tag, uri: decodeAndValidateUri(uriBytes), uriBytes };
   } else if (bytesEqual(tag, BITCOIN_TAG)) {
     attestation = { kind: 'bitcoin', tag, height: readHeight(payloadCtx) };
@@ -193,7 +212,7 @@ export function deserializeAttestation(ctx: StreamDeserializationContext): Attes
     attestation = { kind: 'litecoin', tag, height: readHeight(payloadCtx) };
   } else {
     // Unknown tag: the whole payload is opaque; not parsed, no internal format required.
-    return { kind: 'unknown', tag, payload: payload.slice() };
+    return { kind: 'unknown', tag, payload: new Uint8Array(payload) };
   }
 
   // Known types: no leftover bytes allowed in the sub-context (fail-closed).

@@ -1,12 +1,13 @@
 // src/timestamp.ts
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { Op, OpBinary } from './ops.js';
+import { Op, OpBinary, MAX_MSG_LENGTH } from './ops.js';
 import {
   type Attestation,
   type BitcoinAttestation,
   deserializeAttestation,
   serializeAttestation,
   compareAttestations,
+  copyAttestation,
   verifyBitcoinAttestation,
 } from './notary.js';
 import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
@@ -73,11 +74,12 @@ function compareOps(a: Op, b: Op): number {
  * (each branch is an op that transforms `msg` and points at a sub-timestamp).
  */
 export class Timestamp {
-  /** Digest of this node (defensive copy, shares no memory with the input). */
-  readonly msg: Uint8Array;
+  /** Digest of this node. Never leaves the object: `msg` and `getDigest()` hand out copies. */
+  readonly #msg: Uint8Array;
   /**
    * Direct attestations indexed by their serialization: a node holds each one once,
    * as python-opentimestamps does with a set, however it arrives (added, read or merged).
+   * These objects never leave the tree, so their keys cannot go stale.
    */
   readonly #attestations = new Map<string, Attestation>();
   /** Branches indexed by the canonical (hex) serialization of their op. */
@@ -87,20 +89,30 @@ export class Timestamp {
     if (!(msg instanceof Uint8Array)) {
       throw new TypeError('Timestamp msg must be a Uint8Array');
     }
-    if (msg.length > Op.MAX_MSG_LENGTH) {
-      throw new TypeError(`Timestamp msg length ${msg.length} exceeds ${Op.MAX_MSG_LENGTH}`);
+    if (msg.length > MAX_MSG_LENGTH) {
+      throw new TypeError(`Timestamp msg length ${msg.length} exceeds ${MAX_MSG_LENGTH}`);
     }
-    this.msg = msg.slice();
+    // `new Uint8Array(msg)` and not `msg.slice()`: on a Node Buffer, slice() is a view.
+    this.#msg = new Uint8Array(msg);
   }
 
-  /** Direct seals over `msg`. Read-only array; use `addAttestation()` to add. */
+  /** The digest of this node (a copy: writing into it does not affect the tree). */
+  get msg(): Uint8Array {
+    return new Uint8Array(this.#msg);
+  }
+
+  /**
+   * Direct seals over `msg`, as frozen copies: editing one does not affect the tree.
+   * Read-only array; use `addAttestation()` to add.
+   */
   get attestations(): ReadonlyArray<Attestation> {
-    return Object.freeze([...this.#attestations.values()]);
+    return Object.freeze([...this.#attestations.values()].map(copyAttestation));
   }
 
   /**
    * Adds an attestation, validating that its `kind` is one of the known types.
    * One the node already holds (same tag and content) is not added again.
+   * The node keeps its own copy: later changes to `att` do not reach the tree.
    */
   addAttestation(att: Attestation): void {
     if (att == null || typeof att !== 'object') {
@@ -110,7 +122,7 @@ export class Timestamp {
     if (kind !== 'pending' && kind !== 'bitcoin' && kind !== 'litecoin' && kind !== 'unknown') {
       throw new TypeError(`addAttestation: unknown kind '${String(kind)}'`);
     }
-    this.#keepAttestation(att);
+    this.#keepAttestation(copyAttestation(att));
   }
 
   #keepAttestation(att: Attestation): void {
@@ -122,12 +134,15 @@ export class Timestamp {
 
   /** The digest of this node (a copy: mutating the result does not affect the tree). */
   getDigest(): Uint8Array {
-    return this.msg.slice();
+    return this.msg;
   }
 
-  /** Las ramas (op + sub-timestamp) de este nodo, como array de solo lectura. */
+  /**
+   * The branches (op + sub-timestamp) of this node, as a frozen array of frozen pairs.
+   * `stamp` is the live sub-timestamp: grow the tree through its methods.
+   */
   get branches(): readonly Branch[] {
-    return [...this.#ops.values()];
+    return Object.freeze([...this.#ops.values()].map(({ op, stamp }) => Object.freeze({ op, stamp })));
   }
 
   /**
@@ -243,7 +258,7 @@ export class Timestamp {
     if (!(other instanceof Timestamp)) {
       throw new MergeError('can only merge Timestamps together');
     }
-    if (!bytesEqual(this.msg, other.msg)) {
+    if (!bytesEqual(this.#msg, other.#msg)) {
       throw new MergeError('cannot merge timestamps for different messages');
     }
     for (const attestation of other.#attestations.values()) {
@@ -264,7 +279,7 @@ export class Timestamp {
   allAttestations(): Array<{ msg: Uint8Array; attestation: Attestation }> {
     const result: Array<{ msg: Uint8Array; attestation: Attestation }> = [];
     for (const attestation of this.#attestations.values()) {
-      result.push({ msg: this.msg.slice(), attestation });
+      result.push({ msg: this.msg, attestation: copyAttestation(attestation) });
     }
     for (const { stamp } of this.#ops.values()) {
       result.push(...stamp.allAttestations());
@@ -324,7 +339,7 @@ export class Timestamp {
   /** The messages of the tree's leaves (nodes with no ops). */
   allTips(): Uint8Array[] {
     if (this.#ops.size === 0) {
-      return [this.msg.slice()];
+      return [this.msg];
     }
     const result: Uint8Array[] = [];
     for (const { stamp } of this.#ops.values()) {
@@ -338,7 +353,7 @@ export class Timestamp {
     if (!(other instanceof Timestamp)) {
       return false;
     }
-    if (!bytesEqual(this.msg, other.msg)) {
+    if (!bytesEqual(this.#msg, other.#msg)) {
       return false;
     }
     if (this.#attestations.size !== other.#attestations.size) {

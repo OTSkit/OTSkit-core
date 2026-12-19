@@ -5,7 +5,8 @@ import { bytesEqual, bytesToHex, textToBytes } from './utils.js';
 import { sha1, sha256, ripemd160, keccak256 } from './hashes/index.js';
 
 const MAX_RESULT_LENGTH = 4096;
-const MAX_MSG_LENGTH = 4096;
+/** Longest message a tree node can hold. Internal checks use this, never the public static. */
+export const MAX_MSG_LENGTH = 4096;
 
 function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
   const out = new Uint8Array(a.length + b.length);
@@ -14,7 +15,11 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
-/** Operation: one step of the proof tree. Takes a message and produces a result. */
+/**
+ * Operation: one step of the proof tree. Takes a message and produces a result.
+ * The built-in operations are frozen values. A subclass written elsewhere must not
+ * change after it is added to a tree: the tree keys its branches by the serialized op.
+ */
 export abstract class Op {
   static readonly MAX_RESULT_LENGTH = MAX_RESULT_LENGTH;
   static readonly MAX_MSG_LENGTH = MAX_MSG_LENGTH;
@@ -63,21 +68,26 @@ export abstract class Op {
 
 /** Operaciones con un argumento (append/prepend). */
 export abstract class OpBinary extends Op {
-  readonly arg: Uint8Array;
+  // The arg forms the op's key in the Timestamp tree, so nobody else may hold it.
+  // `new Uint8Array(arg)` and not `arg.slice()`: on a Node Buffer, slice() is a view.
+  readonly #arg: Uint8Array;
 
   constructor(arg: Uint8Array) {
     super();
     if (!(arg instanceof Uint8Array)) {
       throw new TypeError('OpBinary arg must be a Uint8Array');
     }
-    // Defensive copy: the arg forms the op's canonical key in the Timestamp tree;
-    // if the caller mutated the buffer after construction, the key would go stale.
-    this.arg = arg.slice();
+    this.#arg = new Uint8Array(arg);
+  }
+
+  /** The argument (a copy: writing into it does not change the operation). */
+  get arg(): Uint8Array {
+    return new Uint8Array(this.#arg);
   }
 
   override serialize(ctx: StreamSerializationContext): void {
     ctx.writeByte(this.tag);
-    ctx.writeVarbytes(this.arg);
+    ctx.writeVarbytes(this.#arg);
   }
 }
 
@@ -86,6 +96,11 @@ export class OpAppend extends OpBinary {
   static readonly TAG = 0xf0;
   readonly tag = OpAppend.TAG;
   readonly tagName = 'append';
+
+  constructor(arg: Uint8Array) {
+    super(arg);
+    Object.freeze(this);
+  }
 
   override call(msg: Uint8Array): Uint8Array {
     this.checkMsg(msg);
@@ -102,6 +117,11 @@ export class OpPrepend extends OpBinary {
   static readonly TAG = 0xf1;
   readonly tag = OpPrepend.TAG;
   readonly tagName = 'prepend';
+
+  constructor(arg: Uint8Array) {
+    super(arg);
+    Object.freeze(this);
+  }
 
   override call(msg: Uint8Array): Uint8Array {
     this.checkMsg(msg);
@@ -126,6 +146,11 @@ export class OpReverse extends OpUnary {
   readonly tag = OpReverse.TAG;
   readonly tagName = 'reverse';
 
+  constructor() {
+    super();
+    Object.freeze(this);
+  }
+
   override call(msg: Uint8Array): Uint8Array {
     this.checkMsg(msg);
     const r = new Uint8Array(msg.length);
@@ -143,6 +168,11 @@ export class OpHexlify extends OpUnary {
   static readonly TAG = 0xf3;
   readonly tag = OpHexlify.TAG;
   readonly tagName = 'hexlify';
+
+  constructor() {
+    super();
+    Object.freeze(this);
+  }
 
   // The result is twice the size of the message; the message limit is half.
   protected override get maxMsgLength(): number {
@@ -189,6 +219,11 @@ export class OpSHA1 extends CryptOp {
   readonly tag = OpSHA1.TAG;
   readonly tagName = 'sha1';
   readonly digestLength = 20;
+
+  constructor() {
+    super();
+    Object.freeze(this);
+  }
   protected override hash(msg: Uint8Array): Uint8Array {
     return sha1(msg);
   }
@@ -202,6 +237,11 @@ export class OpRIPEMD160 extends CryptOp {
   readonly tag = OpRIPEMD160.TAG;
   readonly tagName = 'ripemd160';
   readonly digestLength = 20;
+
+  constructor() {
+    super();
+    Object.freeze(this);
+  }
   protected override hash(msg: Uint8Array): Uint8Array {
     return ripemd160(msg);
   }
@@ -215,6 +255,11 @@ export class OpSHA256 extends CryptOp {
   readonly tag = OpSHA256.TAG;
   readonly tagName = 'sha256';
   readonly digestLength = 32;
+
+  constructor() {
+    super();
+    Object.freeze(this);
+  }
   protected override hash(msg: Uint8Array): Uint8Array {
     return sha256(msg);
   }
@@ -231,6 +276,11 @@ export class OpKECCAK256 extends OpUnary {
   static readonly TAG = 0x67;
   readonly tag = OpKECCAK256.TAG;
   readonly tagName = 'keccak256';
+
+  constructor() {
+    super();
+    Object.freeze(this);
+  }
 
   override call(msg: Uint8Array): Uint8Array {
     this.checkMsg(msg);

@@ -241,3 +241,73 @@ describe('CryptOp.hashFile', () => {
     expect(() => new OpSHA256().hashFile([1, 2, 3])).toThrow(TypeError);
   });
 });
+
+// ─── B3: an operation is a value; nothing outside can change it ────────────────
+
+describe('an operation cannot be changed after it is built', () => {
+  const binaries = [OpAppend, OpPrepend] as const;
+  const inputs: Array<[string, () => { input: Uint8Array; poke: () => void }]> = [
+    ['a Uint8Array', () => { const b = new Uint8Array([0xaa]); return { input: b, poke: () => { b[0] = 0xbb; } }; }],
+    ['a Node Buffer', () => { const b = Buffer.from([0xaa]); return { input: b, poke: () => { b[0] = 0xbb; } }; }],
+    ['a view into a larger buffer', () => {
+      const big = new Uint8Array([0, 0xaa, 0]);
+      return { input: big.subarray(1, 2), poke: () => { big[1] = 0xbb; } };
+    }],
+  ];
+
+  for (const ctor of binaries) {
+    for (const [name, make] of inputs) {
+      it(`${ctor.name} does not follow later writes to ${name} it was built from`, () => {
+        const { input, poke } = make();
+        const op = new ctor(input);
+        poke();
+        expect(out(op)).toEqual([ctor.TAG, 1, 0xaa]);
+      });
+    }
+
+    it(`${ctor.name}: writing into the argument it hands out leaves it alone`, () => {
+      const op = new ctor(new Uint8Array([0xaa]));
+      op.arg[0] = 0xbb;
+      expect(Array.from(op.arg)).toEqual([0xaa]);
+      expect(out(op)).toEqual([ctor.TAG, 1, 0xaa]);
+    });
+
+    it(`${ctor.name}: the argument cannot be replaced`, () => {
+      const op = new ctor(new Uint8Array([0xaa]));
+      expect(() => { (op as { arg: Uint8Array }).arg = new Uint8Array([0xbb]); }).toThrow(TypeError);
+    });
+  }
+
+  const builtIn: Array<[string, () => Op]> = [
+    ['append', () => new OpAppend(new Uint8Array([1]))],
+    ['prepend', () => new OpPrepend(new Uint8Array([1]))],
+    ['reverse', () => new OpReverse()],
+    ['hexlify', () => new OpHexlify()],
+    ['sha1', () => new OpSHA1()],
+    ['ripemd160', () => new OpRIPEMD160()],
+    ['sha256', () => new OpSHA256()],
+    ['keccak256', () => new OpKECCAK256()],
+  ];
+  for (const [name, make] of builtIn) {
+    it(`${name}: tag and name cannot be reassigned`, () => {
+      const op = make() as unknown as { tag: number; tagName: string; digestLength?: number; extra?: number };
+      const tag = op.tag;
+      expect(() => { op.tag = 0x02; }).toThrow(TypeError);
+      expect(() => { op.tagName = 'other'; }).toThrow(TypeError);
+      expect(() => { op.digestLength = 1; }).toThrow(TypeError);
+      expect(() => { op.extra = 1; }).toThrow(TypeError);
+      expect(op.tag).toBe(tag);
+    });
+  }
+
+  it('an operation written by someone else can still declare its own fields', () => {
+    class Custom extends Op {
+      readonly tag = 0x99;
+      readonly tagName = 'custom';
+      override call(msg: Uint8Array): Uint8Array { return msg; }
+      override serialize(ctx: StreamSerializationContext): void { ctx.writeByte(this.tag); }
+      override equals(): boolean { return false; }
+    }
+    expect(out(new Custom())).toEqual([0x99]);
+  });
+});

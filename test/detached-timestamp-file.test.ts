@@ -312,3 +312,32 @@ describe('DetachedTimestampFile — equals', () => {
     expect(a.equals({})).toBe(false);
   });
 });
+
+// ─── B3: nothing outside the file object can change what it holds ──────────────
+
+describe('a detached timestamp file owns its state', () => {
+  it('its hash operation and its timestamp cannot be replaced', () => {
+    const file = DetachedTimestampFile.fromHash(new OpSHA256(), new Uint8Array(32)) as unknown as {
+      fileHashOp: unknown;
+      timestamp: unknown;
+    };
+    expect(() => { file.fileHashOp = new OpSHA1(); }).toThrow(TypeError);
+    expect(() => { file.timestamp = new Timestamp(new Uint8Array(20)); }).toThrow(TypeError);
+  });
+
+  it('the digest does not follow later writes to the Node Buffer it was built from', () => {
+    const digest = Buffer.alloc(32, 7);
+    const file = DetachedTimestampFile.fromHash(new OpSHA256(), digest);
+    digest[0] = 0xff;
+    expect(bytesToHex(file.fileDigest())).toBe('07'.repeat(32));
+  });
+
+  it('writing into the digest of a file read from a Node Buffer does not change the buffer or the file', () => {
+    const bytes = Buffer.from(hexToBytes(CANONICAL_OTS_HEX));
+    const file = DetachedTimestampFile.deserialize(bytes);
+    file.fileDigest()[0] = 0x55;
+    file.timestamp.msg[1] = 0x55;
+    expect(bytesToHex(bytes)).toBe(CANONICAL_OTS_HEX);
+    expect(bytesToHex(file.serializeToBytes())).toBe(CANONICAL_OTS_HEX);
+  });
+});

@@ -514,3 +514,31 @@ describe('verifyAgainstRawHeader — block time cero', () => {
     expect(() => verifyAgainstRawHeader(digest, 'not-a-uint8array')).toThrow(VerificationError);
   });
 });
+
+// ─── B3: attestation bytes are copies, whatever array type they come from ──────
+
+describe('an attestation does not share memory with what it was built or read from', () => {
+  it('makeUnknown does not follow later writes to a Node Buffer payload or tag', () => {
+    const tag = Buffer.alloc(8, 9);
+    const payload = Buffer.from([1, 2, 3]);
+    const att = makeUnknown(tag, payload);
+    tag[0] = 0xff;
+    payload[0] = 0xff;
+    expect(bytesToHex(att.tag)).toBe('09'.repeat(8));
+    expect(Array.from(att.payload)).toEqual([1, 2, 3]);
+  });
+
+  for (const [name, hex, field] of [
+    ['pending', '83dfe30d2ef90c8e' + '0403' + '613a62', 'uriBytes'],
+    ['bitcoin', '0588960d73d71901' + '0105', 'tag'],
+    ['unknown', '0909090909090909' + '03010203', 'payload'],
+  ] as const) {
+    it(`a ${name} attestation read from a Node Buffer does not write back into it`, () => {
+      const file = Buffer.from(hexToBytes(hex));
+      const att = deserializeAttestation(new StreamDeserializationContext(file)) as unknown as Record<string, Uint8Array>;
+      att.tag![0] = 0x55;
+      att[field]![0] = 0x55;
+      expect(bytesToHex(file)).toBe(hex);
+    });
+  }
+});
