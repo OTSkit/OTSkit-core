@@ -316,18 +316,6 @@ export class Timestamp {
     throw new VerificationError('no Bitcoin attestation found in timestamp tree');
   }
 
-  /** Sub-timestamps that hold direct attestations. */
-  directlyVerified(): Timestamp[] {
-    if (this.#attestations.size > 0) {
-      return [this];
-    }
-    const result: Timestamp[] = [];
-    for (const { stamp } of this.#ops.values()) {
-      result.push(...stamp.directlyVerified());
-    }
-    return result;
-  }
-
   /** The messages of the tree's leaves (nodes with no ops). */
   allTips(): Uint8Array[] {
     if (this.#ops.size === 0) {

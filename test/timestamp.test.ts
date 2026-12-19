@@ -577,18 +577,29 @@ describe('Timestamp — recorridos', () => {
     expect(t.getAttestations().length).toBe(2);
   });
 
-  it('directlyVerified devuelve los nodos que tienen attestations', () => {
-    const t = new Timestamp(MSG32);
-    const sub = t.add(new OpSHA256());
-    sub.addAttestation(makeBitcoin(1));
-    const dv = t.directlyVerified();
-    expect(dv).toEqual([sub]);
+  it('directlyVerified is gone: which calendars to ask is the caller\'s choice', () => {
+    expect('directlyVerified' in new Timestamp(new Uint8Array(32))).toBe(false);
   });
 
-  it('directlyVerified: a node holding an attestation returns itself', () => {
-    const t = new Timestamp(new Uint8Array([1]));
-    t.addAttestation(makeBitcoin(1));
-    expect(t.directlyVerified()).toEqual([t]);
+  it('a pending attestation below another one is reached through branches, and a merge there survives a rewrite', () => {
+    const root = new Timestamp(MSG32);
+    root.addAttestation(makePending('https://alice.example'));
+    root.add(new OpAppend(new Uint8Array([1]))).addAttestation(makePending('https://bob.example'));
+
+    const lower = root.branches[0]!.stamp;
+    expect(lower.attestations.map((a) => a.kind === 'pending' && a.uri)).toEqual(['https://bob.example']);
+
+    const answer = new Timestamp(lower.msg);
+    answer.add(new OpSHA256()).addAttestation(makeBitcoin(900000));
+    lower.merge(answer);
+
+    const sc = new StreamSerializationContext();
+    root.serialize(sc);
+    const reread = Timestamp.deserialize(new StreamDeserializationContext(sc.getOutput()), MSG32);
+    const rereadLower = reread.branches[0]!.stamp;
+    expect(reread.attestations.map((a) => a.kind)).toEqual(['pending']);
+    expect(rereadLower.attestations.map((a) => a.kind)).toEqual(['pending']);
+    expect(rereadLower.branches[0]!.stamp.attestations).toEqual([makeBitcoin(900000)]);
   });
 
   it('allTips: el msg de cada hoja sin ops', () => {

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
+import type { Timestamp } from '../src/timestamp.js';
 import { verifyAgainstBlockheader, verifyAgainstRawHeader, type Attestation } from '../src/notary.js';
 import { DeserializationError, VerificationError } from '../src/errors.js';
 import { hexToBytes, bytesToHex } from '../src/utils.js';
@@ -93,6 +94,27 @@ describe('corpus of real .ots files', () => {
   it.each(valid.filter((file) => file.roundtrip === 'exact'))('$path is written back byte for byte', (file) => {
     const raw = read(file);
     expect(bytesToHex(DetachedTimestampFile.deserialize(raw).serializeToBytes())).toBe(bytesToHex(raw));
+  });
+
+  // An upgraded proof keeps its pending attestation and hangs the calendar's answer below it.
+  it('different-blockchains.txt.ots keeps each calendar answer below the pending attestation it answers', () => {
+    const file = valid.find((entry) => entry.path === 'opentimestamps-client/different-blockchains.txt.ots')!;
+    const below: Record<string, string[]> = {};
+    const walk = (stamp: Timestamp): void => {
+      for (const attestation of stamp.attestations) {
+        if (attestation.kind === 'pending') {
+          below[attestation.uri] = stamp.branches.flatMap((branch) =>
+            branch.stamp.getAttestations().map((found) => found.kind),
+          );
+        }
+      }
+      for (const branch of stamp.branches) walk(branch.stamp);
+    };
+    walk(DetachedTimestampFile.deserialize(read(file)).timestamp);
+    expect(below).toEqual({
+      'https://eth.ots.eternitywall.com': ['unknown'],
+      'https://ots.eternitywall.it': ['bitcoin'],
+    });
   });
 
   // Written by a library that did not sort sibling branches: the reference also reorders it.
