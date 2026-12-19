@@ -358,12 +358,16 @@ describe('verifyAgainstRawHeader (M4)', () => {
 
 // ─── Task 6: verifyAgainstBlockheader ──────────────────────────────────────────
 
-const ROOT = 'a'.repeat(64);
-const digestOk = hexToBytes(ROOT);
+// Block 358391, the one that seals hello-world.txt.ots. MSG is the message of its Bitcoin
+// attestation (bytes 36..68 of the header); ROOT is the merkle root as Bitcoin Core's RPC,
+// blockstream.info and mempool.space print it.
+const MSG = '007ee445d23ad061af4a36b809501fab1ac4f2d7e7a739817dd0cbb7ec661b8a';
+const ROOT = '8a1b66ecb7cbd07d8139a7e7d7f2c41aab1f5009b8364aaf61d03ad245e47e00';
+const digestOk = hexToBytes(MSG);
 
 describe('verifyAgainstBlockheader', () => {
-  it('todo correcto → devuelve block.time', () => {
-    expect(verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 1700000000 })).toBe(1700000000);
+  it('the attestation message verifies against the merkle root as a node or explorer prints it', () => {
+    expect(verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 1432827678 })).toBe(1432827678);
   });
 
   it('digest de 31 bytes → VerificationError', () => {
@@ -393,6 +397,26 @@ describe('verifyAgainstBlockheader', () => {
   it('digest no coincide con merkleroot → VerificationError', () => {
     const other = hexToBytes('b'.repeat(64));
     expect(() => verifyAgainstBlockheader(other, { merkleroot: ROOT, time: 1 })).toThrow(VerificationError);
+  });
+
+  it('a message reversed by the caller is rejected', () => {
+    const reversed = hexToBytes(MSG).reverse();
+    expect(() => verifyAgainstBlockheader(reversed, { merkleroot: ROOT, time: 1 })).toThrow(VerificationError);
+  });
+
+  it('a merkle root given in the byte order of the raw header is rejected', () => {
+    expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: MSG, time: 1 })).toThrow(VerificationError);
+  });
+
+  it('the message is left untouched, whether it verifies or not', () => {
+    const msg = hexToBytes(MSG);
+    verifyAgainstBlockheader(msg, { merkleroot: ROOT, time: 1 });
+    expect(() => verifyAgainstBlockheader(msg, { merkleroot: MSG, time: 1 })).toThrow(VerificationError);
+    expect(bytesToHex(msg)).toBe(MSG);
+  });
+
+  it('a merkle root in uppercase hex verifies', () => {
+    expect(verifyAgainstBlockheader(digestOk, { merkleroot: ROOT.toUpperCase(), time: 7 })).toBe(7);
   });
 });
 

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
-import { verifyAgainstRawHeader, type Attestation } from '../src/notary.js';
+import { verifyAgainstBlockheader, verifyAgainstRawHeader, type Attestation } from '../src/notary.js';
 import { DeserializationError, VerificationError } from '../src/errors.js';
 import { hexToBytes, bytesToHex } from '../src/utils.js';
 
@@ -132,6 +132,31 @@ describe('corpus of real .ots files', () => {
     '$file.path does not verify against the header of block $expected.height',
     ({ file, expected }) => {
       expect(() => verify(file, expected.height!)).toThrow(VerificationError);
+    },
+  );
+
+  /** The same check with what a node or explorer reports in JSON: display-order root and time. */
+  function verifyJson(file: CorpusFile, height: number): number {
+    const found = DetachedTimestampFile.deserialize(read(file))
+      .timestamp.allAttestations()
+      .find(({ attestation }) => attestation.kind === 'bitcoin' && attestation.height === height);
+    const header = hexToBytes(headers[String(height)]!.header);
+    const merkleroot = bytesToHex(header.slice(36, 68).reverse());
+    const time = new DataView(header.buffer).getUint32(68, true);
+    return verifyAgainstBlockheader(found!.msg, { merkleroot, time });
+  }
+
+  it.each(bitcoin.filter(({ expected }) => expected.blockTime !== null))(
+    '$file.path verifies against the merkle root an explorer reports for block $expected.height',
+    ({ file, expected }) => {
+      expect(verifyJson(file, expected.height!)).toBe(expected.blockTime);
+    },
+  );
+
+  it.each(bitcoin.filter(({ expected }) => expected.blockTime === null))(
+    '$file.path does not verify against the merkle root an explorer reports for block $expected.height',
+    ({ file, expected }) => {
+      expect(() => verifyJson(file, expected.height!)).toThrow(VerificationError);
     },
   );
 

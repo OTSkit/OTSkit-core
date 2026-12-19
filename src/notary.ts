@@ -277,7 +277,11 @@ const MERKLEROOT_RE = /^[0-9a-fA-F]{64}$/;
 
 /** Minimal block header needed to verify an attestation. */
 export interface BlockHeader {
-  /** Merkleroot as a 64-char hex string (32 bytes). */
+  /**
+   * Merkle root as a 64-char hex string, in the display order of Bitcoin APIs: the
+   * `merkleroot` of Bitcoin Core's `getblockheader`/`getblock`, the `merkle_root` of Esplora
+   * and mempool.space. It is the REVERSE of bytes 36..68 of the raw header.
+   */
   readonly merkleroot: string;
   /** Block timestamp (positive integer). */
   readonly time: number;
@@ -330,7 +334,10 @@ export function verifyBitcoinAttestation(
 }
 
 /**
- * Verifies a 32-byte digest against the merkleroot of a block header.
+ * Verifies a 32-byte digest against the merkle root of a block header as a node or block
+ * explorer reports it in JSON. `digest` is the attestation message exactly as
+ * `allAttestations()` returns it (internal byte order, the one `verifyAgainstRawHeader`
+ * takes); `block.merkleroot` is the hex string in display order, and is reversed here.
  * Returns `block.time` on success; throws `VerificationError` on any mismatch.
  */
 export function verifyAgainstBlockheader(digest: Uint8Array, block: BlockHeader): number {
@@ -343,7 +350,7 @@ export function verifyAgainstBlockheader(digest: Uint8Array, block: BlockHeader)
   if (!Number.isInteger(block.time) || block.time <= 0) {
     throw new VerificationError('block time is not a positive integer');
   }
-  if (!bytesEqual(digest, hexToBytes(block.merkleroot))) {
+  if (!bytesEqual(digest, hexToBytes(block.merkleroot).reverse())) {
     throw new VerificationError('digest does not match block merkleroot');
   }
   return block.time;
