@@ -1,0 +1,141 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
+import { verifyAgainstRawHeader, type Attestation } from '../src/notary.js';
+import { DeserializationError, VerificationError } from '../src/errors.js';
+import { hexToBytes, bytesToHex } from '../src/utils.js';
+
+// Real .ots files published by the OpenTimestamps projects (see fixtures/ots/README.md).
+// Every expected value in manifest.json comes from python-opentimestamps and from raw
+// Bitcoin block headers, never from this library.
+
+interface ExpectedAttestation {
+  kind: 'pending' | 'bitcoin' | 'litecoin' | 'unknown';
+  msg: string;
+  height?: number;
+  blockTime?: number | null;
+  uri?: string;
+  tag?: string;
+  payload?: string;
+}
+
+interface CorpusFile {
+  path: string;
+  bytes: number;
+  sha256: string;
+  valid: boolean;
+  fileHashOp?: string;
+  fileDigest?: string;
+  roundtrip?: 'exact' | 'canonical';
+  attestations?: ExpectedAttestation[];
+}
+
+const fixture = (name: string) => new URL(`./fixtures/ots/${name}`, import.meta.url);
+const manifest = JSON.parse(readFileSync(fixture('manifest.json'), 'utf8')) as { files: CorpusFile[] };
+const headers = JSON.parse(readFileSync(fixture('headers.json'), 'utf8')) as Record<string, { header: string }>;
+
+const read = (file: CorpusFile) => new Uint8Array(readFileSync(fixture(file.path)));
+
+/** One line per attestation: what it is and the message it commits to. */
+function describeAttestation(msg: Uint8Array, attestation: Attestation): string {
+  const detail =
+    attestation.kind === 'pending'
+      ? attestation.uri
+      : attestation.kind === 'unknown'
+        ? `${bytesToHex(attestation.tag)}:${bytesToHex(attestation.payload)}`
+        : String(attestation.height);
+  return `${attestation.kind} ${detail} @ ${bytesToHex(msg)}`;
+}
+
+function describeExpected(expected: ExpectedAttestation): string {
+  const detail =
+    expected.kind === 'pending'
+      ? expected.uri
+      : expected.kind === 'unknown'
+        ? `${expected.tag}:${expected.payload}`
+        : String(expected.height);
+  return `${expected.kind} ${detail} @ ${expected.msg}`;
+}
+
+const attestationsOf = (detached: DetachedTimestampFile) =>
+  detached.timestamp
+    .allAttestations()
+    .map(({ msg, attestation }) => describeAttestation(msg, attestation))
+    .sort();
+
+const valid = manifest.files.filter((file) => file.valid);
+const invalid = manifest.files.filter((file) => !file.valid);
+
+describe('corpus of real .ots files', () => {
+  it('holds the 17 readable and 3 invalid files of the manifest', () => {
+    expect(valid.map((file) => file.path)).toHaveLength(17);
+    expect(invalid.map((file) => file.path)).toHaveLength(3);
+  });
+
+  it.each(manifest.files)('$path is the file recorded in the manifest', (file) => {
+    const raw = read(file);
+    expect(raw.length).toBe(file.bytes);
+    expect(createHash('sha256').update(raw).digest('hex')).toBe(file.sha256);
+  });
+
+  it.each(valid)('$path reads the file hash the reference reads', (file) => {
+    const detached = DetachedTimestampFile.deserialize(read(file));
+    expect(detached.fileHashOp.tagName).toBe(file.fileHashOp);
+    expect(bytesToHex(detached.fileDigest())).toBe(file.fileDigest);
+  });
+
+  it.each(valid)('$path reaches every attestation with the message the reference computes', (file) => {
+    const detached = DetachedTimestampFile.deserialize(read(file));
+    expect(attestationsOf(detached)).toEqual(file.attestations!.map(describeExpected).sort());
+  });
+
+  it.each(valid.filter((file) => file.roundtrip === 'exact'))('$path is written back byte for byte', (file) => {
+    const raw = read(file);
+    expect(bytesToHex(DetachedTimestampFile.deserialize(raw).serializeToBytes())).toBe(bytesToHex(raw));
+  });
+
+  // Written by a library that did not sort sibling branches: the reference also reorders it.
+  it.each(valid.filter((file) => file.roundtrip === 'canonical'))(
+    '$path is reordered once into a stable form that keeps every attestation',
+    (file) => {
+      const raw = read(file);
+      const written = DetachedTimestampFile.deserialize(raw).serializeToBytes();
+      const reread = DetachedTimestampFile.deserialize(written);
+      expect(bytesToHex(written)).not.toBe(bytesToHex(raw));
+      expect(written.length).toBe(raw.length);
+      expect(bytesToHex(reread.serializeToBytes())).toBe(bytesToHex(written));
+      expect(attestationsOf(reread)).toEqual(file.attestations!.map(describeExpected).sort());
+    },
+  );
+
+  const bitcoin = valid.flatMap((file) =>
+    file.attestations!.filter((expected) => expected.kind === 'bitcoin').map((expected) => ({ file, expected })),
+  );
+
+  /** Verifies the message this library computed for the Bitcoin attestation at that height. */
+  function verify(file: CorpusFile, height: number): number {
+    const found = DetachedTimestampFile.deserialize(read(file))
+      .timestamp.allAttestations()
+      .find(({ attestation }) => attestation.kind === 'bitcoin' && attestation.height === height);
+    return verifyAgainstRawHeader(found!.msg, hexToBytes(headers[String(height)]!.header));
+  }
+
+  it.each(bitcoin.filter(({ expected }) => expected.blockTime !== null))(
+    '$file.path verifies against the header of block $expected.height',
+    ({ file, expected }) => {
+      expect(verify(file, expected.height!)).toBe(expected.blockTime);
+    },
+  );
+
+  it.each(bitcoin.filter(({ expected }) => expected.blockTime === null))(
+    '$file.path does not verify against the header of block $expected.height',
+    ({ file, expected }) => {
+      expect(() => verify(file, expected.height!)).toThrow(VerificationError);
+    },
+  );
+
+  it.each(invalid)('$path is rejected', (file) => {
+    expect(() => DetachedTimestampFile.deserialize(read(file))).toThrow(DeserializationError);
+  });
+});
