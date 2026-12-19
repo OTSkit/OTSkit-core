@@ -85,9 +85,7 @@ describe('makeMerkleTree', () => {
     const a = new Timestamp(new Uint8Array([0x01]));
     const b = new Timestamp(new Uint8Array([0x02]));
     const root = makeMerkleTree([a, b]);
-    expect(Array.from(root.msg)).toEqual(
-      Array.from(new OpSHA256().call(new Uint8Array([0x01, 0x02]))),
-    );
+    expect(Array.from(root.msg)).toEqual(Array.from(new OpSHA256().call(new Uint8Array([0x01, 0x02]))));
   });
 
   it('MMR structure for 3 leaves: root = SHA256(SHA256(a ++ b) ++ c)', () => {

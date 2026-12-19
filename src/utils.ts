@@ -68,10 +68,7 @@ export function randBytes(n: number): Uint8Array {
   if (n === 0) return out;
   const c = globalThis.crypto;
   if (!c || typeof c.getRandomValues !== 'function') {
-    throw coded(
-      new Error('randBytes: secure crypto.getRandomValues is unavailable'),
-      'OTS_RANDOM_UNAVAILABLE',
-    );
+    throw coded(new Error('randBytes: secure crypto.getRandomValues is unavailable'), 'OTS_RANDOM_UNAVAILABLE');
   }
   c.getRandomValues(out);
   return out;

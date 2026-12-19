@@ -90,7 +90,10 @@ export class Timestamp {
       throw coded(new TypeError('Timestamp msg must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     if (msg.length > MAX_MSG_LENGTH) {
-      throw coded(new TypeError(`Timestamp msg length ${msg.length} exceeds ${MAX_MSG_LENGTH}`), 'OTS_INVALID_ARGUMENT');
+      throw coded(
+        new TypeError(`Timestamp msg length ${msg.length} exceeds ${MAX_MSG_LENGTH}`),
+        'OTS_INVALID_ARGUMENT',
+      );
     }
     // `new Uint8Array(msg)` and not `msg.slice()`: on a Node Buffer, slice() is a view.
     this.#msg = new Uint8Array(msg);
@@ -150,11 +153,7 @@ export class Timestamp {
    * on, so it must be supplied (`initialMsg`) to recompute the op results.
    * @param depth current depth; protects against maliciously deep trees.
    */
-  static deserialize(
-    ctx: StreamDeserializationContext,
-    initialMsg: Uint8Array,
-    depth = 0,
-  ): Timestamp {
+  static deserialize(ctx: StreamDeserializationContext, initialMsg: Uint8Array, depth = 0): Timestamp {
     if (depth > MAX_TREE_DEPTH) {
       throw new TreeTooDeepError(`timestamp tree exceeds max depth ${MAX_TREE_DEPTH}`);
     }
@@ -184,10 +183,9 @@ export class Timestamp {
     try {
       result = op.call(this.msg);
     } catch (err) {
-      throw new DeserializationError(
-        `operation failed during deserialization: ${(err as Error).message}`,
-        { cause: err },
-      );
+      throw new DeserializationError(`operation failed during deserialization: ${(err as Error).message}`, {
+        cause: err,
+      });
     }
     const stamp = Timestamp.deserialize(ctx, result, depth + 1);
     this.#ops.set(key, { op, stamp });

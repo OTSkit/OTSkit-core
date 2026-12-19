@@ -1,6 +1,12 @@
 // test/errors-ops.test.ts
 import { describe, it, expect } from 'vitest';
-import { DeserializationError, UnknownOperationError, OpExecutionError, MessageTooLongError, ResultTooLongError } from '../src/errors.js';
+import {
+  DeserializationError,
+  UnknownOperationError,
+  OpExecutionError,
+  MessageTooLongError,
+  ResultTooLongError,
+} from '../src/errors.js';
 
 describe('operation errors', () => {
   it('UnknownOperationError es un DeserializationError', () => {

@@ -295,9 +295,14 @@ export class OpKECCAK256 extends OpUnary {
 
 type OpFactory = (ctx: StreamDeserializationContext) => Op;
 
-const unary = (ctor: new () => Op): OpFactory => () => new ctor();
-const binary = (ctor: new (arg: Uint8Array) => OpBinary): OpFactory => (ctx) =>
-  new ctor(ctx.readVarbytes(MAX_RESULT_LENGTH, 1));
+const unary =
+  (ctor: new () => Op): OpFactory =>
+  () =>
+    new ctor();
+const binary =
+  (ctor: new (arg: Uint8Array) => OpBinary): OpFactory =>
+  (ctx) =>
+    new ctor(ctx.readVarbytes(MAX_RESULT_LENGTH, 1));
 
 /** @internal — exported for tests only; NOT part of the public API. */
 export function buildTagTable(entries: ReadonlyArray<readonly [number, OpFactory]>): ReadonlyMap<number, OpFactory> {

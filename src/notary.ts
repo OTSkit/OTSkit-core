@@ -8,9 +8,7 @@ const TAG_SIZE = 8;
 const MAX_PAYLOAD_SIZE = 8192;
 const MAX_URI_LENGTH = 1000;
 
-const ALLOWED_URI_CHARS = new Set(
-  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._/:',
-);
+const ALLOWED_URI_CHARS = new Set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._/:');
 
 const PENDING_TAG = new Uint8Array([0x83, 0xdf, 0xe3, 0x0d, 0x2e, 0xf9, 0x0c, 0x8e]);
 const BITCOIN_TAG = new Uint8Array([0x05, 0x88, 0x96, 0x0d, 0x73, 0xd7, 0x19, 0x01]);
@@ -47,11 +45,7 @@ export interface UnknownAttestation {
   readonly payload: Uint8Array;
 }
 
-export type Attestation =
-  | PendingAttestation
-  | BitcoinAttestation
-  | LitecoinAttestation
-  | UnknownAttestation;
+export type Attestation = PendingAttestation | BitcoinAttestation | LitecoinAttestation | UnknownAttestation;
 
 /** Validates and decodes the bytes of a restricted ASCII URI. Throws when empty or on a disallowed byte. */
 function decodeAndValidateUri(bytes: Uint8Array): string {
@@ -88,16 +82,20 @@ function readHeight(ctx: StreamDeserializationContext): number {
 
 function checkHeight(height: number): void {
   if (!Number.isInteger(height) || height < 0 || height > MAX_HEIGHT) {
-    throw coded(new RangeError(`block height must be an integer from 0 to ${MAX_HEIGHT}; got ${height}`), 'OTS_OUT_OF_RANGE');
+    throw coded(
+      new RangeError(`block height must be an integer from 0 to ${MAX_HEIGHT}; got ${height}`),
+      'OTS_OUT_OF_RANGE',
+    );
   }
 }
 
 /** The reader refuses a longer payload, so nothing longer is built or written. */
 function checkPayloadSize(payload: Uint8Array): void {
   if (payload.length > MAX_PAYLOAD_SIZE) {
-    throw coded(new RangeError(
-      `attestation payload must be at most ${MAX_PAYLOAD_SIZE} bytes; got ${payload.length}`,
-    ), 'OTS_OUT_OF_RANGE');
+    throw coded(
+      new RangeError(`attestation payload must be at most ${MAX_PAYLOAD_SIZE} bytes; got ${payload.length}`),
+      'OTS_OUT_OF_RANGE',
+    );
   }
 }
 
@@ -284,7 +282,7 @@ export function verifyAgainstRawHeader(digest: Uint8Array, rawHeader: Uint8Array
     throw new VerificationError('digest does not match block merkleroot (internal byte order)');
   }
   const t = rawHeader.subarray(TIME_OFFSET, TIME_OFFSET + TIME_SIZE);
-  const time = ((t[0]!) | (t[1]! << 8) | (t[2]! << 16) | (t[3]! << 24)) >>> 0;
+  const time = (t[0]! | (t[1]! << 8) | (t[2]! << 16) | (t[3]! << 24)) >>> 0;
   if (time === 0) {
     throw new VerificationError('block time is zero');
   }

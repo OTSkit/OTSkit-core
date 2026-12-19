@@ -3,9 +3,14 @@ import { describe, it, expect } from 'vitest';
 import { bytesToHex, hexToBytes } from '../src/utils.js';
 import { InvalidUriError, VerificationError } from '../src/errors.js';
 import {
-  makePending, makeBitcoin, makeLitecoin, makeUnknown,
-  deserializeAttestation, serializeAttestation,
-  compareAttestations, attestationsEqual,
+  makePending,
+  makeBitcoin,
+  makeLitecoin,
+  makeUnknown,
+  deserializeAttestation,
+  serializeAttestation,
+  compareAttestations,
+  attestationsEqual,
   verifyAgainstBlockheader,
   verifyAgainstRawHeader,
   verifyBitcoinAttestation,
@@ -124,36 +129,26 @@ describe('deserializeAttestation', () => {
   });
 
   it('unterminated length varuint → error, not a loop', () => {
-    expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, 0x80, 0x80, 0x80]))).toThrow(
-      TruncatedStreamError,
-    );
+    expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, 0x80, 0x80, 0x80]))).toThrow(TruncatedStreamError);
   });
 
   it('payload declaring more bytes than present → TruncatedStreamError', () => {
-    expect(() => deserializeAttestation(de([...PENDING_TAG_BYTES, 0x05, 0x01, 0x02]))).toThrow(
-      TruncatedStreamError,
-    );
+    expect(() => deserializeAttestation(de([...PENDING_TAG_BYTES, 0x05, 0x01, 0x02]))).toThrow(TruncatedStreamError);
   });
 
   it('payload oversized (>8192) → OversizedDataError', () => {
     // outer length varuint = 8193 = [0x81, 0x40]
-    expect(() => deserializeAttestation(de([1, 2, 3, 4, 5, 6, 7, 8, 0x81, 0x40]))).toThrow(
-      OversizedDataError,
-    );
+    expect(() => deserializeAttestation(de([1, 2, 3, 4, 5, 6, 7, 8, 0x81, 0x40]))).toThrow(OversizedDataError);
   });
 
   it('tipo conocido con bytes extra al final del payload → TrailingGarbageError', () => {
     // payload bitcoin = varuint(1) + basura [0xff] → [0x01, 0xff], outer = [0x02, 0x01, 0xff]
-    expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, 0x02, 0x01, 0xff]))).toThrow(
-      TrailingGarbageError,
-    );
+    expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, 0x02, 0x01, 0xff]))).toThrow(TrailingGarbageError);
   });
 
   it('invalid URI in pending → InvalidUriError (not undefined)', () => {
     // payload = varbytes(" ") = [0x01, 0x20] (espacio no permitido); outer = [0x02, 0x01, 0x20]
-    expect(() => deserializeAttestation(de([...PENDING_TAG_BYTES, 0x02, 0x01, 0x20]))).toThrow(
-      InvalidUriError,
-    );
+    expect(() => deserializeAttestation(de([...PENDING_TAG_BYTES, 0x02, 0x01, 0x20]))).toThrow(InvalidUriError);
   });
 });
 
@@ -201,7 +196,9 @@ describe('block height limit (A4)', () => {
     const tag = makeBitcoin(0).tag;
     const sc = new StreamSerializationContext();
     expect(() => serializeAttestation(sc, { kind: 'bitcoin', tag, height: 2 ** 40 })).toThrow(RangeError);
-    expect(() => serializeAttestation(sc, { kind: 'litecoin', tag: makeLitecoin(0).tag, height: 2 ** 32 })).toThrow(RangeError);
+    expect(() => serializeAttestation(sc, { kind: 'litecoin', tag: makeLitecoin(0).tag, height: 2 ** 32 })).toThrow(
+      RangeError,
+    );
   });
 });
 
@@ -422,23 +419,19 @@ describe('verifyAgainstBlockheader', () => {
 
 describe('verifyBitcoinAttestation (M1)', () => {
   const genesisRawHeader = hexToBytes(GENESIS_RAW_HEADER_HEX);
-  const genesisMerkleRootInternal = hexToBytes(
-    '3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a',
-  );
+  const genesisMerkleRootInternal = hexToBytes('3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a');
   const GENESIS_TIME = 1231006505;
 
   it('headerHeight distinto de attestation.height → lanza VerificationError', () => {
     const att = makeBitcoin(500);
-    expect(() =>
-      verifyBitcoinAttestation(genesisMerkleRootInternal, att, genesisRawHeader, 501),
-    ).toThrow(VerificationError);
+    expect(() => verifyBitcoinAttestation(genesisMerkleRootInternal, att, genesisRawHeader, 501)).toThrow(
+      VerificationError,
+    );
   });
 
   it('headerHeight igual a attestation.height y digest correcto → devuelve block.time', () => {
     const att = makeBitcoin(0);
-    expect(
-      verifyBitcoinAttestation(genesisMerkleRootInternal, att, genesisRawHeader, 0),
-    ).toBe(GENESIS_TIME);
+    expect(verifyBitcoinAttestation(genesisMerkleRootInternal, att, genesisRawHeader, 0)).toBe(GENESIS_TIME);
   });
 });
 
@@ -476,7 +469,10 @@ describe('an attestation does not share memory with what it was built or read fr
   ] as const) {
     it(`a ${name} attestation read from a Node Buffer does not write back into it`, () => {
       const file = Buffer.from(hexToBytes(hex));
-      const att = deserializeAttestation(new StreamDeserializationContext(file)) as unknown as Record<string, Uint8Array>;
+      const att = deserializeAttestation(new StreamDeserializationContext(file)) as unknown as Record<
+        string,
+        Uint8Array
+      >;
       att.tag![0] = 0x55;
       att[field]![0] = 0x55;
       expect(bytesToHex(file)).toBe(hex);

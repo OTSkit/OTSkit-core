@@ -12,7 +12,13 @@ import * as errors from '../src/errors.js';
 
 describe('errors', () => {
   it('todas heredan de DeserializationError y de Error', () => {
-    for (const Cls of [BadMagicError, TruncatedStreamError, OversizedDataError, VaruintOverflowError, TrailingGarbageError]) {
+    for (const Cls of [
+      BadMagicError,
+      TruncatedStreamError,
+      OversizedDataError,
+      VaruintOverflowError,
+      TrailingGarbageError,
+    ]) {
       const e = new Cls('boom');
       expect(e).toBeInstanceOf(Error);
       expect(e).toBeInstanceOf(DeserializationError);
@@ -83,7 +89,9 @@ describe('every error of the library carries a stable code', () => {
   });
 
   it('the table covers every exported error class', () => {
-    const exported = Object.keys(errors).filter((k) => k !== 'OtsError').sort();
+    const exported = Object.keys(errors)
+      .filter((k) => k !== 'OtsError')
+      .sort();
     expect(exported).toEqual(CLASSES.map(([name]) => name).sort());
   });
 

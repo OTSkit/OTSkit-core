@@ -2,7 +2,15 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
-import { TruncatedStreamError, OversizedDataError, UndersizedDataError, VaruintOverflowError, BadMagicError, TrailingGarbageError, NonCanonicalVaruintError } from '../src/errors.js';
+import {
+  TruncatedStreamError,
+  OversizedDataError,
+  UndersizedDataError,
+  VaruintOverflowError,
+  BadMagicError,
+  TrailingGarbageError,
+  NonCanonicalVaruintError,
+} from '../src/errors.js';
 
 const ser = () => new StreamSerializationContext();
 const de = (b: Uint8Array) => new StreamDeserializationContext(b);
@@ -159,7 +167,9 @@ describe('readVaruint modo strict (L3)', () => {
   });
 
   it('overlong triple 0x80 0x80 0x00 lanza NonCanonicalVaruintError en strict', () => {
-    expect(() => de(new Uint8Array([0x80, 0x80, 0x00])).readVaruint({ strict: true })).toThrow(NonCanonicalVaruintError);
+    expect(() => de(new Uint8Array([0x80, 0x80, 0x00])).readVaruint({ strict: true })).toThrow(
+      NonCanonicalVaruintError,
+    );
   });
 });
 

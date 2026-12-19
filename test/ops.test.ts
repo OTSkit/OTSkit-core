@@ -1,11 +1,26 @@
 // test/ops.test.ts
 import { describe, it, expect } from 'vitest';
 import {
-  Op, OpAppend, OpPrepend, OpReverse, OpHexlify,
-  OpSHA1, OpRIPEMD160, OpSHA256, CryptOp, buildTagTable,
+  Op,
+  OpAppend,
+  OpPrepend,
+  OpReverse,
+  OpHexlify,
+  OpSHA1,
+  OpRIPEMD160,
+  OpSHA256,
+  CryptOp,
+  buildTagTable,
 } from '../src/ops.js';
 import { OpKECCAK256 } from '../src/index.js';
-import { ResultTooLongError, MessageTooLongError, UnknownOperationError, OversizedDataError, UndersizedDataError, TruncatedStreamError } from '../src/errors.js';
+import {
+  ResultTooLongError,
+  MessageTooLongError,
+  UnknownOperationError,
+  OversizedDataError,
+  UndersizedDataError,
+  TruncatedStreamError,
+} from '../src/errors.js';
 import { StreamSerializationContext, StreamDeserializationContext } from '../src/context.js';
 import { bytesToHex } from '../src/utils.js';
 
@@ -51,7 +66,9 @@ describe('OpAppend', () => {
 });
 
 describe('OpPrepend', () => {
-  it('TAG', () => { expect(OpPrepend.TAG).toBe(0xf1); });
+  it('TAG', () => {
+    expect(OpPrepend.TAG).toBe(0xf1);
+  });
   it('call concatena el prefijo', () => {
     expect(Array.from(new OpPrepend(new Uint8Array([3, 4])).call(new Uint8Array([1, 2])))).toEqual([3, 4, 1, 2]);
   });
@@ -83,7 +100,9 @@ describe('OpReverse', () => {
 });
 
 describe('OpHexlify', () => {
-  it('TAG', () => { expect(OpHexlify.TAG).toBe(0xf3); });
+  it('TAG', () => {
+    expect(OpHexlify.TAG).toBe(0xf3);
+  });
   it('call produces the ASCII hex representation', () => {
     expect(Array.from(new OpHexlify().call(new Uint8Array([0xde, 0xad])))).toEqual([0x64, 0x65, 0x61, 0x64]);
   });
@@ -206,7 +225,12 @@ describe('Op.deserialize', () => {
 
 it('buildTagTable rechaza tags duplicados', () => {
   const f = () => new OpReverse();
-  expect(() => buildTagTable([[0x01, f], [0x01, f]])).toThrow(/duplicate/);
+  expect(() =>
+    buildTagTable([
+      [0x01, f],
+      [0x01, f],
+    ]),
+  ).toThrow(/duplicate/);
 });
 
 describe('Op.deserializeFromTag', () => {
@@ -247,12 +271,42 @@ describe('CryptOp.hashFile', () => {
 describe('an operation cannot be changed after it is built', () => {
   const binaries = [OpAppend, OpPrepend] as const;
   const inputs: Array<[string, () => { input: Uint8Array; poke: () => void }]> = [
-    ['a Uint8Array', () => { const b = new Uint8Array([0xaa]); return { input: b, poke: () => { b[0] = 0xbb; } }; }],
-    ['a Node Buffer', () => { const b = Buffer.from([0xaa]); return { input: b, poke: () => { b[0] = 0xbb; } }; }],
-    ['a view into a larger buffer', () => {
-      const big = new Uint8Array([0, 0xaa, 0]);
-      return { input: big.subarray(1, 2), poke: () => { big[1] = 0xbb; } };
-    }],
+    [
+      'a Uint8Array',
+      () => {
+        const b = new Uint8Array([0xaa]);
+        return {
+          input: b,
+          poke: () => {
+            b[0] = 0xbb;
+          },
+        };
+      },
+    ],
+    [
+      'a Node Buffer',
+      () => {
+        const b = Buffer.from([0xaa]);
+        return {
+          input: b,
+          poke: () => {
+            b[0] = 0xbb;
+          },
+        };
+      },
+    ],
+    [
+      'a view into a larger buffer',
+      () => {
+        const big = new Uint8Array([0, 0xaa, 0]);
+        return {
+          input: big.subarray(1, 2),
+          poke: () => {
+            big[1] = 0xbb;
+          },
+        };
+      },
+    ],
   ];
 
   for (const ctor of binaries) {
@@ -274,7 +328,9 @@ describe('an operation cannot be changed after it is built', () => {
 
     it(`${ctor.name}: the argument cannot be replaced`, () => {
       const op = new ctor(new Uint8Array([0xaa]));
-      expect(() => { (op as { arg: Uint8Array }).arg = new Uint8Array([0xbb]); }).toThrow(TypeError);
+      expect(() => {
+        (op as { arg: Uint8Array }).arg = new Uint8Array([0xbb]);
+      }).toThrow(TypeError);
     });
   }
 
@@ -292,10 +348,18 @@ describe('an operation cannot be changed after it is built', () => {
     it(`${name}: tag and name cannot be reassigned`, () => {
       const op = make() as unknown as { tag: number; tagName: string; digestLength?: number; extra?: number };
       const tag = op.tag;
-      expect(() => { op.tag = 0x02; }).toThrow(TypeError);
-      expect(() => { op.tagName = 'other'; }).toThrow(TypeError);
-      expect(() => { op.digestLength = 1; }).toThrow(TypeError);
-      expect(() => { op.extra = 1; }).toThrow(TypeError);
+      expect(() => {
+        op.tag = 0x02;
+      }).toThrow(TypeError);
+      expect(() => {
+        op.tagName = 'other';
+      }).toThrow(TypeError);
+      expect(() => {
+        op.digestLength = 1;
+      }).toThrow(TypeError);
+      expect(() => {
+        op.extra = 1;
+      }).toThrow(TypeError);
       expect(op.tag).toBe(tag);
     });
   }
@@ -304,9 +368,15 @@ describe('an operation cannot be changed after it is built', () => {
     class Custom extends Op {
       readonly tag = 0x99;
       readonly tagName = 'custom';
-      override call(msg: Uint8Array): Uint8Array { return msg; }
-      override serialize(ctx: StreamSerializationContext): void { ctx.writeByte(this.tag); }
-      override equals(): boolean { return false; }
+      override call(msg: Uint8Array): Uint8Array {
+        return msg;
+      }
+      override serialize(ctx: StreamSerializationContext): void {
+        ctx.writeByte(this.tag);
+      }
+      override equals(): boolean {
+        return false;
+      }
     }
     expect(out(new Custom())).toEqual([0x99]);
   });

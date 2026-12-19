@@ -197,13 +197,17 @@ describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation (M3)', 
   });
 
   it('fromBytesWithHashOp con OpSHA1 y allowWeakHashForLegacyInterop:true permite crear', () => {
-    const dtf = DetachedTimestampFile.fromBytesWithHashOp(new OpSHA1(), new Uint8Array(10), { allowWeakHashForLegacyInterop: true });
+    const dtf = DetachedTimestampFile.fromBytesWithHashOp(new OpSHA1(), new Uint8Array(10), {
+      allowWeakHashForLegacyInterop: true,
+    });
     expect(dtf.fileHashOp).toBeInstanceOf(OpSHA1);
     expect(dtf.fileDigest().length).toBe(20);
   });
 
   it('fromBytesWithHashOp con OpRIPEMD160 y allowWeakHashForLegacyInterop:true permite crear', () => {
-    const dtf = DetachedTimestampFile.fromBytesWithHashOp(new OpRIPEMD160(), new Uint8Array(10), { allowWeakHashForLegacyInterop: true });
+    const dtf = DetachedTimestampFile.fromBytesWithHashOp(new OpRIPEMD160(), new Uint8Array(10), {
+      allowWeakHashForLegacyInterop: true,
+    });
     expect(dtf.fileHashOp).toBeInstanceOf(OpRIPEMD160);
   });
 
@@ -321,8 +325,12 @@ describe('a detached timestamp file owns its state', () => {
       fileHashOp: unknown;
       timestamp: unknown;
     };
-    expect(() => { file.fileHashOp = new OpSHA1(); }).toThrow(TypeError);
-    expect(() => { file.timestamp = new Timestamp(new Uint8Array(20)); }).toThrow(TypeError);
+    expect(() => {
+      file.fileHashOp = new OpSHA1();
+    }).toThrow(TypeError);
+    expect(() => {
+      file.timestamp = new Timestamp(new Uint8Array(20));
+    }).toThrow(TypeError);
   });
 
   it('the digest does not follow later writes to the Node Buffer it was built from', () => {
