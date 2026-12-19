@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
-import { TruncatedStreamError, OversizedDataError, VaruintOverflowError, BadMagicError, TrailingGarbageError, NonCanonicalVaruintError } from '../src/errors.js';
+import { TruncatedStreamError, OversizedDataError, UndersizedDataError, VaruintOverflowError, BadMagicError, TrailingGarbageError, NonCanonicalVaruintError } from '../src/errors.js';
 
 const ser = () => new StreamSerializationContext();
 const de = (b: Uint8Array) => new StreamDeserializationContext(b);
@@ -183,9 +183,11 @@ describe('coverage edge cases', () => {
     expect(() => de(bytes).readVaruint()).toThrow(VaruintOverflowError);
   });
 
-  it('readVarbytes lanza OversizedDataError si length < minLen', () => {
+  it('a length below the minimum is too short, not too long', () => {
     const s = ser();
     s.writeVarbytes(new Uint8Array([1, 2])); // longitud declarada = 2
-    expect(() => de(s.getOutput()).readVarbytes(10, 5)).toThrow(OversizedDataError);
+    const read = () => de(s.getOutput()).readVarbytes(10, 5);
+    expect(read).toThrow(UndersizedDataError);
+    expect(read).not.toThrow(OversizedDataError);
   });
 });

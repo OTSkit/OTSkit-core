@@ -1,8 +1,10 @@
 // src/context.ts
+import { coded } from './coded.js';
 import { bytesEqual } from './utils.js';
 import {
   TruncatedStreamError,
   OversizedDataError,
+  UndersizedDataError,
   VaruintOverflowError,
   NonCanonicalVaruintError,
   BadMagicError,
@@ -16,7 +18,7 @@ export class StreamDeserializationContext {
 
   constructor(stream: Uint8Array) {
     if (!(stream instanceof Uint8Array)) {
-      throw new TypeError('StreamDeserializationContext expects a Uint8Array');
+      throw coded(new TypeError('StreamDeserializationContext expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     this.#buffer = stream;
   }
@@ -27,7 +29,7 @@ export class StreamDeserializationContext {
 
   /** Reads `length` bytes. Throws when the stream does not hold enough. */
   read(length: number): Uint8Array {
-    if (length < 0) throw new RangeError('read length must be >= 0');
+    if (length < 0) throw coded(new RangeError('read length must be >= 0'), 'OTS_OUT_OF_RANGE');
     if (this.#counter + length > this.#buffer.length) {
       throw new TruncatedStreamError(
         `attempted to read ${length} bytes at offset ${this.#counter}, only ${this.#buffer.length - this.#counter} available`,
@@ -78,7 +80,7 @@ export class StreamDeserializationContext {
       throw new OversizedDataError(`varbytes length ${length} exceeds maxLen ${maxLen}`);
     }
     if (length < minLen) {
-      throw new OversizedDataError(`varbytes length ${length} below minLen ${minLen}`);
+      throw new UndersizedDataError(`varbytes length ${length} below minLen ${minLen}`);
     }
     return this.read(length);
   }
@@ -114,7 +116,7 @@ export class StreamSerializationContext {
 
   writeByte(value: number): void {
     if (!Number.isInteger(value) || value < 0 || value > 0xff) {
-      throw new RangeError(`writeByte expects a byte 0..255; got ${value}`);
+      throw coded(new RangeError(`writeByte expects a byte 0..255; got ${value}`), 'OTS_OUT_OF_RANGE');
     }
     if (this.#length >= this.#buffer.length) {
       const grown = new Uint8Array(this.#buffer.length * 2);
@@ -134,7 +136,7 @@ export class StreamSerializationContext {
   /** Encodes a LEB128 varuint. */
   writeVaruint(value: number): void {
     if (!Number.isSafeInteger(value) || value < 0) {
-      throw new RangeError(`writeVaruint expects a safe non-negative integer; got ${value}`);
+      throw coded(new RangeError(`writeVaruint expects a safe non-negative integer; got ${value}`), 'OTS_OUT_OF_RANGE');
     }
     do {
       let byte = value % 128;

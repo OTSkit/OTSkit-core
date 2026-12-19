@@ -5,7 +5,7 @@ import {
   OpSHA1, OpRIPEMD160, OpSHA256, CryptOp, buildTagTable,
 } from '../src/ops.js';
 import { OpKECCAK256 } from '../src/index.js';
-import { ResultTooLongError, MessageTooLongError, UnknownOperationError, OversizedDataError, TruncatedStreamError } from '../src/errors.js';
+import { ResultTooLongError, MessageTooLongError, UnknownOperationError, OversizedDataError, UndersizedDataError, TruncatedStreamError } from '../src/errors.js';
 import { StreamSerializationContext, StreamDeserializationContext } from '../src/context.js';
 import { bytesToHex } from '../src/utils.js';
 
@@ -186,7 +186,7 @@ describe('Op.deserialize', () => {
     expect(() => Op.deserialize(de([0x99]))).toThrow(UnknownOperationError);
   });
   it('binario con arg de longitud 0 → error', () => {
-    expect(() => Op.deserialize(de([0xf0, 0x00]))).toThrow(OversizedDataError);
+    expect(() => Op.deserialize(de([0xf0, 0x00]))).toThrow(UndersizedDataError);
   });
   it('binario con arg que excede 4096 → error', () => {
     // varuint 4097 = [0x81, 0x20]

@@ -1,3 +1,4 @@
+import { coded } from './coded.js';
 // src/utils.ts
 
 const HEX_RE = /^[0-9a-fA-F]*$/;
@@ -5,10 +6,10 @@ const HEX_RE = /^[0-9a-fA-F]*$/;
 /** Converts a hex string into bytes. Requires even length and hex digits only. */
 export function hexToBytes(hex: string): Uint8Array {
   if (hex.length % 2 !== 0) {
-    throw new Error(`hex string must have even length; got ${hex.length}`);
+    throw coded(new Error(`hex string must have even length; got ${hex.length}`), 'OTS_INVALID_HEX');
   }
   if (!HEX_RE.test(hex)) {
-    throw new Error('hex string contains non-hex characters');
+    throw coded(new Error('hex string contains non-hex characters'), 'OTS_INVALID_HEX');
   }
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) {
@@ -62,12 +63,15 @@ export function compareBytes(a: Uint8Array, b: Uint8Array): number {
 
 /** Cryptographically secure random bytes. Fail-closed: throws when no CSPRNG is available. */
 export function randBytes(n: number): Uint8Array {
-  if (n < 0) throw new Error('randBytes: n must be >= 0');
+  if (n < 0) throw coded(new RangeError('randBytes: n must be >= 0'), 'OTS_OUT_OF_RANGE');
   const out = new Uint8Array(n);
   if (n === 0) return out;
   const c = globalThis.crypto;
   if (!c || typeof c.getRandomValues !== 'function') {
-    throw new Error('randBytes: secure crypto.getRandomValues is unavailable');
+    throw coded(
+      new Error('randBytes: secure crypto.getRandomValues is unavailable'),
+      'OTS_RANDOM_UNAVAILABLE',
+    );
   }
   c.getRandomValues(out);
   return out;

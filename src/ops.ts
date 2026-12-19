@@ -1,4 +1,5 @@
 // src/ops.ts
+import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { MessageTooLongError, ResultTooLongError, UnknownOperationError } from './errors.js';
 import { bytesEqual, bytesToHex, textToBytes } from './utils.js';
@@ -75,7 +76,7 @@ export abstract class OpBinary extends Op {
   constructor(arg: Uint8Array) {
     super();
     if (!(arg instanceof Uint8Array)) {
-      throw new TypeError('OpBinary arg must be a Uint8Array');
+      throw coded(new TypeError('OpBinary arg must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     this.#arg = new Uint8Array(arg);
   }
@@ -208,7 +209,7 @@ export abstract class CryptOp extends OpUnary {
    */
   hashFile(data: Uint8Array): Uint8Array {
     if (!(data instanceof Uint8Array)) {
-      throw new TypeError('hashFile expects a Uint8Array');
+      throw coded(new TypeError('hashFile expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     return this.hash(data);
   }
@@ -303,7 +304,7 @@ export function buildTagTable(entries: ReadonlyArray<readonly [number, OpFactory
   const map = new Map<number, OpFactory>();
   for (const [tag, factory] of entries) {
     if (map.has(tag)) {
-      throw new Error(`duplicate operation tag 0x${tag.toString(16)}`);
+      throw coded(new Error(`duplicate operation tag 0x${tag.toString(16)}`), 'OTS_INTERNAL_ERROR');
     }
     map.set(tag, factory);
   }

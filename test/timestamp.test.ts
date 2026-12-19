@@ -10,6 +10,8 @@ import { bytesToHex, hexToBytes } from '../src/utils.js';
 import {
   TruncatedStreamError,
   OversizedDataError,
+  TreeTooDeepError,
+  ResultTooLongError,
   DeserializationError,
   EmptyTimestampError,
   MergeError,
@@ -258,9 +260,23 @@ describe('Timestamp — serialize / deserialize', () => {
     expect(() => Timestamp.deserialize(de(bytes), MSG32)).not.toThrow();
   });
 
-  it('depth over the limit (257) → OversizedDataError (S1)', () => {
+  it('depth over the limit (257) → TreeTooDeepError, not a size error (S1)', () => {
     const bytes = new Uint8Array([...new Array(257).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(OversizedDataError);
+    const read = () => Timestamp.deserialize(de(bytes), MSG32);
+    expect(read).toThrow(TreeTooDeepError);
+    expect(read).not.toThrow(OversizedDataError);
+  });
+
+  it('an operation that fails while reading keeps the failure as the cause', () => {
+    // append of one byte over a 4096-byte message: the result exceeds the limit.
+    let caught: unknown;
+    try {
+      Timestamp.deserialize(de([0xf0, 0x01, 0xaa, 0x00]), new Uint8Array(4096));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(DeserializationError);
+    expect((caught as Error).cause).toBeInstanceOf(ResultTooLongError);
   });
 
   it('empty stream → TruncatedStreamError (B6)', () => {

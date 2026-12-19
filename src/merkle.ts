@@ -1,4 +1,5 @@
 // src/merkle.ts
+import { coded } from './coded.js';
 import { Timestamp } from './timestamp.js';
 import { OpAppend, OpPrepend, OpSHA256 } from './ops.js';
 import { EmptyMerkleTreeError } from './errors.js';
@@ -13,7 +14,7 @@ import { EmptyMerkleTreeError } from './errors.js';
  */
 export function catSha256(left: Timestamp, right: Timestamp): Timestamp {
   if (!(left instanceof Timestamp) || !(right instanceof Timestamp)) {
-    throw new TypeError('catSha256 requires two Timestamps');
+    throw coded(new TypeError('catSha256 requires two Timestamps'), 'OTS_INVALID_ARGUMENT');
   }
   // right gets OpPrepend(left.msg) → concatenation node (msg = left.msg ++ right.msg)
   const concat = right.add(new OpPrepend(left.msg));
@@ -51,7 +52,7 @@ export function makeMerkleTree(timestamps: readonly Timestamp[]): Timestamp {
   }
   for (const stamp of timestamps) {
     if (!(stamp instanceof Timestamp)) {
-      throw new TypeError('makeMerkleTree requires an array of Timestamps');
+      throw coded(new TypeError('makeMerkleTree requires an array of Timestamps'), 'OTS_INVALID_ARGUMENT');
     }
   }
 

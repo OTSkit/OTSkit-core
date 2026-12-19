@@ -1,4 +1,5 @@
 // src/detached-timestamp-file.ts
+import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { Op, CryptOp, OpSHA1, OpRIPEMD160 } from './ops.js';
 import { Timestamp } from './timestamp.js';
@@ -30,15 +31,15 @@ export class DetachedTimestampFile {
 
   constructor(fileHashOp: CryptOp, timestamp: Timestamp) {
     if (!(fileHashOp instanceof CryptOp)) {
-      throw new TypeError('DetachedTimestampFile: fileHashOp must be a CryptOp');
+      throw coded(new TypeError('DetachedTimestampFile: fileHashOp must be a CryptOp'), 'OTS_INVALID_ARGUMENT');
     }
     if (!(timestamp instanceof Timestamp)) {
-      throw new TypeError('DetachedTimestampFile: timestamp must be a Timestamp');
+      throw coded(new TypeError('DetachedTimestampFile: timestamp must be a Timestamp'), 'OTS_INVALID_ARGUMENT');
     }
     if (timestamp.msg.length !== fileHashOp.digestLength) {
-      throw new TypeError(
+      throw coded(new TypeError(
         `DetachedTimestampFile: timestamp message length ${timestamp.msg.length} does not match ${fileHashOp.tagName} digest length ${fileHashOp.digestLength}`,
-      );
+      ), 'OTS_INVALID_ARGUMENT');
     }
     this.fileHashOp = fileHashOp;
     this.timestamp = timestamp;
@@ -72,7 +73,7 @@ export class DetachedTimestampFile {
    */
   static deserialize(input: Uint8Array): DetachedTimestampFile {
     if (!(input instanceof Uint8Array)) {
-      throw new TypeError('DetachedTimestampFile.deserialize expects a Uint8Array');
+      throw coded(new TypeError('DetachedTimestampFile.deserialize expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     const ctx = new StreamDeserializationContext(input);
     ctx.assertMagic(HEADER_MAGIC);
@@ -93,7 +94,7 @@ export class DetachedTimestampFile {
   /** Creates a new `.ots` by hashing the full content of a file. SHA-256 only. */
   static fromBytes(fileHashOp: CryptOp, fileContent: Uint8Array): DetachedTimestampFile {
     if (!(fileHashOp instanceof CryptOp)) {
-      throw new TypeError('DetachedTimestampFile.fromBytes: fileHashOp must be a CryptOp');
+      throw coded(new TypeError('DetachedTimestampFile.fromBytes: fileHashOp must be a CryptOp'), 'OTS_INVALID_ARGUMENT');
     }
     if (isWeakHashOp(fileHashOp)) {
       throw new WeakHashError(
@@ -114,7 +115,7 @@ export class DetachedTimestampFile {
     options?: { allowWeakHashForLegacyInterop?: boolean },
   ): DetachedTimestampFile {
     if (!(fileHashOp instanceof CryptOp)) {
-      throw new TypeError('DetachedTimestampFile.fromBytesWithHashOp: fileHashOp must be a CryptOp');
+      throw coded(new TypeError('DetachedTimestampFile.fromBytesWithHashOp: fileHashOp must be a CryptOp'), 'OTS_INVALID_ARGUMENT');
     }
     if (isWeakHashOp(fileHashOp) && !options?.allowWeakHashForLegacyInterop) {
       throw new WeakHashError(

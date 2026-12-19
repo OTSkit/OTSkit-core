@@ -1,4 +1,5 @@
 // src/timestamp.ts
+import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { Op, OpBinary, MAX_MSG_LENGTH } from './ops.js';
 import {
@@ -12,7 +13,7 @@ import {
 } from './notary.js';
 import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
 import {
-  OversizedDataError,
+  TreeTooDeepError,
   DeserializationError,
   EmptyTimestampError,
   MergeError,
@@ -87,10 +88,10 @@ export class Timestamp {
 
   constructor(msg: Uint8Array) {
     if (!(msg instanceof Uint8Array)) {
-      throw new TypeError('Timestamp msg must be a Uint8Array');
+      throw coded(new TypeError('Timestamp msg must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     if (msg.length > MAX_MSG_LENGTH) {
-      throw new TypeError(`Timestamp msg length ${msg.length} exceeds ${MAX_MSG_LENGTH}`);
+      throw coded(new TypeError(`Timestamp msg length ${msg.length} exceeds ${MAX_MSG_LENGTH}`), 'OTS_INVALID_ARGUMENT');
     }
     // `new Uint8Array(msg)` and not `msg.slice()`: on a Node Buffer, slice() is a view.
     this.#msg = new Uint8Array(msg);
@@ -116,11 +117,11 @@ export class Timestamp {
    */
   addAttestation(att: Attestation): void {
     if (att == null || typeof att !== 'object') {
-      throw new TypeError('addAttestation requires a valid Attestation object');
+      throw coded(new TypeError('addAttestation requires a valid Attestation object'), 'OTS_INVALID_ARGUMENT');
     }
     const kind = (att as { kind?: unknown }).kind;
     if (kind !== 'pending' && kind !== 'bitcoin' && kind !== 'litecoin' && kind !== 'unknown') {
-      throw new TypeError(`addAttestation: unknown kind '${String(kind)}'`);
+      throw coded(new TypeError(`addAttestation: unknown kind '${String(kind)}'`), 'OTS_INVALID_ARGUMENT');
     }
     this.#keepAttestation(copyAttestation(att));
   }
@@ -156,7 +157,7 @@ export class Timestamp {
     depth = 0,
   ): Timestamp {
     if (depth > MAX_TREE_DEPTH) {
-      throw new OversizedDataError(`timestamp tree exceeds max depth ${MAX_TREE_DEPTH}`);
+      throw new TreeTooDeepError(`timestamp tree exceeds max depth ${MAX_TREE_DEPTH}`);
     }
     const self = new Timestamp(initialMsg);
     let tag = ctx.readByte();
@@ -186,6 +187,7 @@ export class Timestamp {
     } catch (err) {
       throw new DeserializationError(
         `operation failed during deserialization: ${(err as Error).message}`,
+        { cause: err },
       );
     }
     const stamp = Timestamp.deserialize(ctx, result, depth + 1);
@@ -244,7 +246,7 @@ export class Timestamp {
    */
   addExisting(op: Op, stamp: Timestamp): Timestamp {
     if (!(stamp instanceof Timestamp)) {
-      throw new TypeError('addExisting requires a Timestamp');
+      throw coded(new TypeError('addExisting requires a Timestamp'), 'OTS_INVALID_ARGUMENT');
     }
     if (!bytesEqual(op.call(this.msg), stamp.msg)) {
       throw new MergeError('operation result does not match the existing timestamp message');

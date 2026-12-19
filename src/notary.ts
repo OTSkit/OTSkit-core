@@ -1,4 +1,5 @@
 // src/notary.ts
+import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { DeserializationError, InvalidUriError, VerificationError } from './errors.js';
 import { bytesEqual, compareBytes, textToBytes, hexToBytes } from './utils.js';
@@ -31,8 +32,8 @@ export function parseCalendarUri(
   let parsed: URL;
   try {
     parsed = new URL(uri);
-  } catch {
-    throw new InvalidUriError(`calendar URI is not a valid URL: ${uri}`);
+  } catch (cause) {
+    throw new InvalidUriError(`calendar URI is not a valid URL: ${uri}`, { cause });
   }
   if (parsed.protocol !== 'https:') {
     throw new InvalidUriError(`calendar URI must use HTTPS; got '${parsed.protocol}'`);
@@ -130,16 +131,16 @@ function readHeight(ctx: StreamDeserializationContext): number {
 
 function checkHeight(height: number): void {
   if (!Number.isInteger(height) || height < 0 || height > MAX_HEIGHT) {
-    throw new RangeError(`block height must be an integer from 0 to ${MAX_HEIGHT}; got ${height}`);
+    throw coded(new RangeError(`block height must be an integer from 0 to ${MAX_HEIGHT}; got ${height}`), 'OTS_OUT_OF_RANGE');
   }
 }
 
 /** The reader refuses a longer payload, so nothing longer is built or written. */
 function checkPayloadSize(payload: Uint8Array): void {
   if (payload.length > MAX_PAYLOAD_SIZE) {
-    throw new RangeError(
+    throw coded(new RangeError(
       `attestation payload must be at most ${MAX_PAYLOAD_SIZE} bytes; got ${payload.length}`,
-    );
+    ), 'OTS_OUT_OF_RANGE');
   }
 }
 
@@ -162,16 +163,16 @@ export function makeLitecoin(height: number): LitecoinAttestation {
 
 export function makeUnknown(tag: Uint8Array, payload: Uint8Array): UnknownAttestation {
   if (!(tag instanceof Uint8Array) || tag.length !== TAG_SIZE) {
-    throw new RangeError('unknown attestation tag must be exactly 8 bytes');
+    throw coded(new RangeError('unknown attestation tag must be exactly 8 bytes'), 'OTS_OUT_OF_RANGE');
   }
   // Invariant `compareAttestations` relies on: a known tag never belongs to an
   // 'unknown'. Without this guard, comparing an unknown-with-known-tag against the
   // real known type would enter the wrong switch case and blow up.
   if (bytesEqual(tag, PENDING_TAG) || bytesEqual(tag, BITCOIN_TAG) || bytesEqual(tag, LITECOIN_TAG)) {
-    throw new RangeError('unknown attestation tag must not be a known attestation tag');
+    throw coded(new RangeError('unknown attestation tag must not be a known attestation tag'), 'OTS_OUT_OF_RANGE');
   }
   if (!(payload instanceof Uint8Array)) {
-    throw new TypeError('unknown attestation payload must be a Uint8Array');
+    throw coded(new TypeError('unknown attestation payload must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
   }
   checkPayloadSize(payload);
   return { kind: 'unknown', tag: new Uint8Array(tag), payload: new Uint8Array(payload) };

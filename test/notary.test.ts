@@ -460,6 +460,17 @@ describe('parseCalendarUri (L1 — anti-SSRF)', () => {
 
   it('host fuera de la allowlist → InvalidUriError', () => {
     expect(() => parseCalendarUri('https://evil.example.com/calendar')).toThrow(InvalidUriError);
+  });
+
+  it('a calendar URI that is not a URL keeps the parser failure as the cause', () => {
+    let caught: unknown;
+    try {
+      parseCalendarUri('not a url');
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(InvalidUriError);
+    expect((caught as Error).cause).toBeInstanceOf(TypeError);
     expect(() => parseCalendarUri('https://a.pool.opentimestamps.org.evil.com')).toThrow(InvalidUriError);
   });
 
