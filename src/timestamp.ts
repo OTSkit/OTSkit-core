@@ -298,16 +298,6 @@ export class Timestamp {
   }
 
   /**
-   * @deprecated Use `hasBitcoinAttestation()` to check presence, or `verifyBitcoin(provider)`
-   * for real cryptographic verification. This function only checks data presence (it does not verify).
-   */
-  isTimestampComplete(): boolean {
-    return this.allAttestations().some(
-      ({ attestation }) => attestation.kind === 'bitcoin' || attestation.kind === 'litecoin',
-    );
-  }
-
-  /**
    * Real cryptographic verification: finds the first Bitcoin attestation in the tree and checks
    * that the node digest matches the merkle root of the header at that height.
    * The caller supplies the provider; this function performs no network fetches.

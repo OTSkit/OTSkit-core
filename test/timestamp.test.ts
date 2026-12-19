@@ -561,24 +561,6 @@ describe('Timestamp — recorridos', () => {
     expect(t.getAttestations().length).toBe(2);
   });
 
-  it('isTimestampComplete: solo Bitcoin/Litecoin → true (S3)', () => {
-    const withAtt = (att: ReturnType<typeof makeBitcoin>) => {
-      const t = new Timestamp(new Uint8Array([1]));
-      t.addAttestation(att);
-      return t;
-    };
-    expect(withAtt(makeBitcoin(1)).isTimestampComplete()).toBe(true);
-    expect(withAtt(makeLitecoin(1)).isTimestampComplete()).toBe(true);
-
-    const pending = new Timestamp(new Uint8Array([1]));
-    pending.addAttestation(makePending('https://a.org'));
-    expect(pending.isTimestampComplete()).toBe(false);
-
-    const unknown = new Timestamp(new Uint8Array([1]));
-    unknown.addAttestation(makeUnknown(new Uint8Array(8), new Uint8Array(0)));
-    expect(unknown.isTimestampComplete()).toBe(false);
-  });
-
   it('directlyVerified devuelve los nodos que tienen attestations', () => {
     const t = new Timestamp(MSG32);
     const sub = t.add(new OpSHA256());
@@ -725,13 +707,26 @@ describe('Timestamp — hasBitcoinAttestation (M2)', () => {
     expect(ts.hasBitcoinAttestation()).toBe(false);
   });
 
-  it('isTimestampComplete() sigue funcionando igual (backward compat)', () => {
+  it('a Litecoin attestation alone is not a Bitcoin attestation', () => {
     const ts = new Timestamp(new Uint8Array(32));
-    ts.addAttestation(makeBitcoin(1));
-    expect(ts.isTimestampComplete()).toBe(true);
-    const pending = new Timestamp(new Uint8Array(32));
-    pending.addAttestation(makePending('https://a.pool.opentimestamps.org'));
-    expect(pending.isTimestampComplete()).toBe(false);
+    ts.addAttestation(makeLitecoin(100));
+    expect(ts.hasBitcoinAttestation()).toBe(false);
+  });
+
+  it('an attestation of an unknown kind alone is not a Bitcoin attestation', () => {
+    const ts = new Timestamp(new Uint8Array(32));
+    ts.addAttestation(makeUnknown(new Uint8Array(8).fill(7), new Uint8Array([1])));
+    expect(ts.hasBitcoinAttestation()).toBe(false);
+  });
+
+  it('a Bitcoin attestation deep in the tree is found from the root', () => {
+    const ts = new Timestamp(new Uint8Array(32));
+    ts.add(new OpSHA256()).add(new OpSHA256()).addAttestation(makeBitcoin(100));
+    expect(ts.hasBitcoinAttestation()).toBe(true);
+  });
+
+  it('isTimestampComplete is gone: it meant something different in every implementation', () => {
+    expect('isTimestampComplete' in new Timestamp(new Uint8Array(32))).toBe(false);
   });
 });
 

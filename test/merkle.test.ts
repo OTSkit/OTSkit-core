@@ -39,8 +39,8 @@ describe('catSha256', () => {
     const right = new Timestamp(new Uint8Array([0x02]));
     const tip = catSha256(left, right);
     tip.addAttestation(makeBitcoin(5));
-    expect(left.isTimestampComplete()).toBe(true);
-    expect(right.isTimestampComplete()).toBe(true);
+    expect(left.hasBitcoinAttestation()).toBe(true);
+    expect(right.hasBitcoinAttestation()).toBe(true);
   });
 
   it('rechaza argumentos que no son Timestamp', () => {
@@ -105,7 +105,7 @@ describe('makeMerkleTree', () => {
     const root = makeMerkleTree(leaves);
     root.addAttestation(makeBitcoin(42));
     for (const leaf of leaves) {
-      expect(leaf.isTimestampComplete()).toBe(true);
+      expect(leaf.hasBitcoinAttestation()).toBe(true);
     }
   });
 
