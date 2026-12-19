@@ -119,6 +119,12 @@ describe('DetachedTimestampFile — deserialize / compatibilidad', () => {
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(DeserializationError);
   });
 
+  it('keccak256 as the file hash operation → DeserializationError (A8)', () => {
+    // magic + version 01 + 0x67 + a 32-byte digest + a Bitcoin attestation
+    const bad = hexToBytes(CANONICAL_OTS_HEX.slice(0, 64) + '67' + '00'.repeat(32) + '000588960d73d719010105');
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(DeserializationError);
+  });
+
   it('bytes extra al final → TrailingGarbageError', () => {
     const bad = hexToBytes(CANONICAL_OTS_HEX + '00');
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TrailingGarbageError);

@@ -174,6 +174,7 @@ All operations extend `Op` and are serializable. Binary ops (`OpAppend`, `OpPrep
 | `OpSHA256` | `0x08` | SHA-256 hash |
 | `OpSHA1` | `0x02` | SHA-1 hash |
 | `OpRIPEMD160` | `0x03` | RIPEMD-160 hash |
+| `OpKECCAK256` | `0x67` | Keccak-256 hash (original Keccak, as in Ethereum; not SHA3-256). Tree operation only: not accepted as the file hash |
 | `OpAppend(suffix)` | `0xf0` | Append bytes |
 | `OpPrepend(prefix)` | `0xf1` | Prepend bytes |
 | `OpReverse` | `0xf2` | Reverse byte order |

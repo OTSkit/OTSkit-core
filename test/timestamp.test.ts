@@ -345,6 +345,24 @@ describe('Timestamp — serialize / deserialize', () => {
 
 // ─── A4: a block height fits in 32 bits ───────────────────────────────────────
 
+describe('Timestamp — keccak256 branches (A8)', () => {
+  // msg cc → keccak256 (67) → Bitcoin attestation at height 5
+  const TREE = hexToBytes('6700' + '0588960d73d71901' + '0105');
+
+  it('reads a keccak256 branch and hashes the message with it', () => {
+    const ts = Timestamp.deserialize(de(TREE), new Uint8Array([0xcc]));
+    const [leaf] = ts.allAttestations();
+    expect(Array.from(leaf!.msg)).toEqual(
+      Array.from(hexToBytes('eead6dbfc7340a56caedc044696a168870549a6a7f6f56961e84a54bd9970b8a')),
+    );
+  });
+
+  it('writes a keccak256 branch back with the same bytes', () => {
+    const ts = Timestamp.deserialize(de(TREE), new Uint8Array([0xcc]));
+    expect(reserialize(ts)).toEqual(Array.from(TREE));
+  });
+});
+
 describe('Timestamp — block height limit (A4)', () => {
   it('an attestation built by hand with a height of 2**32 is not added', () => {
     const ts = new Timestamp(MSG32);

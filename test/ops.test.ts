@@ -4,6 +4,7 @@ import {
   Op, OpAppend, OpPrepend, OpReverse, OpHexlify,
   OpSHA1, OpRIPEMD160, OpSHA256, CryptOp, buildTagTable,
 } from '../src/ops.js';
+import { OpKECCAK256 } from '../src/index.js';
 import { ResultTooLongError, MessageTooLongError, UnknownOperationError, OversizedDataError, TruncatedStreamError } from '../src/errors.js';
 import { StreamSerializationContext, StreamDeserializationContext } from '../src/context.js';
 import { bytesToHex } from '../src/utils.js';
@@ -135,6 +136,35 @@ describe('CryptOps', () => {
   it('equals por tipo (RIPEMD160)', () => {
     expect(new OpRIPEMD160().equals(new OpRIPEMD160())).toBe(true);
     expect(new OpRIPEMD160().equals(new OpSHA256())).toBe(false);
+  });
+});
+
+describe('OpKECCAK256 (A8)', () => {
+  it('has tag 0x67 and the name keccak256', () => {
+    expect(OpKECCAK256.TAG).toBe(0x67);
+    expect(new OpKECCAK256().tagName).toBe('keccak256');
+  });
+  it('is a tree operation, not a file hash operation', () => {
+    expect(new OpKECCAK256()).not.toBeInstanceOf(CryptOp);
+  });
+  it('applies the original Keccak-256 to the message', () => {
+    expect(bytesToHex(new OpKECCAK256().call(new Uint8Array(0)))).toBe(
+      'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470',
+    );
+  });
+  it('is written as the single byte 0x67', () => {
+    expect(out(new OpKECCAK256())).toEqual([0x67]);
+  });
+  it('is read back from the byte 0x67', () => {
+    expect(Op.deserialize(new StreamDeserializationContext(new Uint8Array([0x67])))).toBeInstanceOf(OpKECCAK256);
+  });
+  it('equals another keccak256 and no other operation', () => {
+    expect(new OpKECCAK256().equals(new OpKECCAK256())).toBe(true);
+    expect(new OpKECCAK256().equals(new OpSHA256())).toBe(false);
+  });
+  it('accepts a 4096-byte message and rejects a 4097-byte one', () => {
+    expect(new OpKECCAK256().call(new Uint8Array(4096)).length).toBe(32);
+    expect(() => new OpKECCAK256().call(new Uint8Array(4097))).toThrow(MessageTooLongError);
   });
 });
 

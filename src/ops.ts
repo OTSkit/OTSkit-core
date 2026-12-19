@@ -2,7 +2,7 @@
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { MessageTooLongError, ResultTooLongError, UnknownOperationError } from './errors.js';
 import { bytesEqual, bytesToHex, textToBytes } from './utils.js';
-import { sha1, sha256, ripemd160 } from './hashes/index.js';
+import { sha1, sha256, ripemd160, keccak256 } from './hashes/index.js';
 
 const MAX_RESULT_LENGTH = 4096;
 const MAX_MSG_LENGTH = 4096;
@@ -223,6 +223,25 @@ export class OpSHA256 extends CryptOp {
   }
 }
 
+/**
+ * Original Keccak-256 (the Ethereum one, not SHA3-256). A tree operation only: it is
+ * not a `CryptOp`, so it cannot be the file hash of a `.ots` (as in python-opentimestamps).
+ */
+export class OpKECCAK256 extends OpUnary {
+  static readonly TAG = 0x67;
+  readonly tag = OpKECCAK256.TAG;
+  readonly tagName = 'keccak256';
+
+  override call(msg: Uint8Array): Uint8Array {
+    this.checkMsg(msg);
+    return keccak256(msg);
+  }
+
+  override equals(other: Op): boolean {
+    return other instanceof OpKECCAK256;
+  }
+}
+
 type OpFactory = (ctx: StreamDeserializationContext) => Op;
 
 const unary = (ctor: new () => Op): OpFactory => () => new ctor();
@@ -249,4 +268,5 @@ const OP_BY_TAG: ReadonlyMap<number, OpFactory> = buildTagTable([
   [OpSHA1.TAG, unary(OpSHA1)],
   [OpRIPEMD160.TAG, unary(OpRIPEMD160)],
   [OpSHA256.TAG, unary(OpSHA256)],
+  [OpKECCAK256.TAG, unary(OpKECCAK256)],
 ]);

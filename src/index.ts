@@ -14,6 +14,7 @@ export {
   OpSHA1,
   OpRIPEMD160,
   OpSHA256,
+  OpKECCAK256,
 } from './ops.js';
 export type {
   Attestation,
