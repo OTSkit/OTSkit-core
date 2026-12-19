@@ -354,6 +354,17 @@ describe('Timestamp — block height limit (A4)', () => {
   });
 });
 
+// ─── A7: an unknown payload fits what the reader accepts ─────────────────────
+
+describe('Timestamp — unknown payload limit (A7)', () => {
+  it('an unknown attestation built by hand with 8193 bytes is not added', () => {
+    const ts = new Timestamp(MSG32);
+    const tag = new Uint8Array(8).fill(1);
+    expect(() => ts.addAttestation({ kind: 'unknown', tag, payload: new Uint8Array(8193) })).toThrow(RangeError);
+    expect(ts.attestations).toEqual([]);
+  });
+});
+
 // ─── A3: a node holds each attestation once ───────────────────────────────────
 
 describe('Timestamp — a node holds each attestation once (A3)', () => {

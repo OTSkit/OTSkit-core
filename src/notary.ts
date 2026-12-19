@@ -134,6 +134,15 @@ function checkHeight(height: number): void {
   }
 }
 
+/** The reader refuses a longer payload, so nothing longer is built or written. */
+function checkPayloadSize(payload: Uint8Array): void {
+  if (payload.length > MAX_PAYLOAD_SIZE) {
+    throw new RangeError(
+      `attestation payload must be at most ${MAX_PAYLOAD_SIZE} bytes; got ${payload.length}`,
+    );
+  }
+}
+
 /** Creates a PendingAttestation, validating the URI. `uriBytes` derive from `uri` (UTF-8/ASCII). */
 export function makePending(uri: string): PendingAttestation {
   const uriBytes = textToBytes(uri);
@@ -164,6 +173,7 @@ export function makeUnknown(tag: Uint8Array, payload: Uint8Array): UnknownAttest
   if (!(payload instanceof Uint8Array)) {
     throw new TypeError('unknown attestation payload must be a Uint8Array');
   }
+  checkPayloadSize(payload);
   return { kind: 'unknown', tag: tag.slice(), payload: payload.slice() };
 }
 
@@ -204,6 +214,8 @@ function serializePayload(ctx: StreamSerializationContext, att: Attestation): vo
       ctx.writeVaruint(att.height);
       return;
     case 'unknown':
+      // Also guards attestations built by hand, which skip the factories.
+      checkPayloadSize(att.payload);
       ctx.writeBytes(att.payload);
       return;
   }
@@ -211,9 +223,10 @@ function serializePayload(ctx: StreamSerializationContext, att: Attestation): vo
 
 /** Serializes an attestation: `tag[8] + varbytes(payload)`. */
 export function serializeAttestation(ctx: StreamSerializationContext, att: Attestation): void {
-  ctx.writeBytes(att.tag);
+  // The payload goes first: if it is refused, nothing has reached `ctx` yet.
   const payloadCtx = new StreamSerializationContext();
   serializePayload(payloadCtx, att);
+  ctx.writeBytes(att.tag);
   ctx.writeVarbytes(payloadCtx.getOutput());
 }
 

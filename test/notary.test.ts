@@ -239,10 +239,23 @@ describe('serializeAttestation / round-trip', () => {
     if (back.kind === 'unknown') expect(back.payload.length).toBe(n);
   });
 
-  it('unknown payload de 8193 bytes → OversizedDataError al deserializar', () => {
-    expect(() => roundtrip(makeUnknown(new Uint8Array(8), new Uint8Array(8193)))).toThrow(
-      OversizedDataError,
-    );
+  // A7: the writer never produces a payload its own reader rejects.
+  it('makeUnknown rejects a payload of 8193 bytes', () => {
+    expect(() => makeUnknown(new Uint8Array(8), new Uint8Array(8193))).toThrow(RangeError);
+  });
+
+  it('an unknown payload of 8192 bytes is written and read back byte for byte', () => {
+    const tag = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]);
+    const payload = Uint8Array.from({ length: 8192 }, (_, i) => (i * 7 + 3) % 256);
+    expect(roundtrip(makeUnknown(tag, payload))).toEqual({ kind: 'unknown', tag, payload });
+  });
+
+  it('an unknown attestation built by hand with 8193 bytes is not written, and the output keeps what it had', () => {
+    const sc = new StreamSerializationContext();
+    sc.writeBytes(new Uint8Array([0xaa]));
+    const att: Attestation = { kind: 'unknown', tag: new Uint8Array(8).fill(1), payload: new Uint8Array(8193) };
+    expect(() => serializeAttestation(sc, att)).toThrow(RangeError);
+    expect(Array.from(sc.getOutput())).toEqual([0xaa]);
   });
 });
 
