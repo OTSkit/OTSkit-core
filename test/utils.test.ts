@@ -67,7 +67,6 @@ describe('randBytes', () => {
 
   it('throws when crypto is unavailable (fail-closed, never Math.random)', () => {
     const original = globalThis.crypto;
-    // @ts-expect-error forzamos ausencia de crypto
     delete (globalThis as { crypto?: Crypto }).crypto;
     try {
       expect(() => randBytes(8)).toThrow(/crypto/i);

@@ -4,7 +4,6 @@ import { StreamDeserializationContext, StreamSerializationContext } from './cont
 import { Op, OpBinary, MAX_MSG_LENGTH } from './ops.js';
 import {
   type Attestation,
-  type BitcoinAttestation,
   deserializeAttestation,
   serializeAttestation,
   compareAttestations,
