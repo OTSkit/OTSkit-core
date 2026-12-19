@@ -290,6 +290,57 @@ describe('Timestamp — serialize / deserialize', () => {
     const bytes = new Uint8Array([0xf0, 0x80, 0x20, ...arg]);
     expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(DeserializationError);
   });
+
+  // One branch as it is written alone: `op` followed by a Bitcoin attestation at `height`.
+  const branch = (op: Op, height: number): number[] => {
+    const ts = new Timestamp(MSG32);
+    ts.add(op).addAttestation(makeBitcoin(height));
+    return reserialize(ts);
+  };
+
+  it('a node that repeats an operation is rejected instead of keeping only one branch', () => {
+    const bytes = [0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 6)];
+    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(DeserializationError);
+    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('a repeated operation is rejected even when both branches are identical', () => {
+    const bytes = [0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 5)];
+    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('two appends with the same argument are the same operation, even with a branch between them', () => {
+    const bytes = [
+      0xff,
+      ...branch(new OpAppend(new Uint8Array([0xaa])), 5),
+      0xff,
+      ...branch(new OpSHA256(), 6),
+      ...branch(new OpAppend(new Uint8Array([0xaa])), 7),
+    ];
+    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('a repeated operation below the root is rejected too', () => {
+    // reverse → { sha256 → btc 5, sha256 → btc 6 }
+    const bytes = [0xf2, 0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 6)];
+    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('appends with different arguments are different operations and both branches are kept', () => {
+    const bytes = [
+      0xff,
+      ...branch(new OpAppend(new Uint8Array([0xbb])), 5),
+      ...branch(new OpAppend(new Uint8Array([0xaa])), 6),
+    ];
+    expect(Timestamp.deserialize(de(bytes), MSG32).branches.length).toBe(2);
+  });
+
+  it('the same operation twice in a chain is not a repetition', () => {
+    // sha256 → sha256 → btc 5
+    const bytes = [0x08, ...branch(new OpSHA256(), 5)];
+    const ts = Timestamp.deserialize(de(bytes), MSG32);
+    expect(ts.allAttestations().map(({ attestation }) => attestation)).toEqual([makeBitcoin(5)]);
+  });
 });
 
 // ─── Task 5: merge / add ───────────────────────────────────────────────────────

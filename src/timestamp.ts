@@ -139,6 +139,11 @@ export class Timestamp {
       return;
     }
     const op = Op.deserializeFromTag(ctx, tag);
+    const key = opKey(op);
+    // As python-opentimestamps does: a second branch would silently replace the first.
+    if (this.#ops.has(key)) {
+      throw new DeserializationError(`operation ${key} repeated in the same node`);
+    }
     let result: Uint8Array;
     try {
       result = op.call(this.msg);
@@ -148,7 +153,7 @@ export class Timestamp {
       );
     }
     const stamp = Timestamp.deserialize(ctx, result, depth + 1);
-    this.#ops.set(opKey(op), { op, stamp });
+    this.#ops.set(key, { op, stamp });
   }
 
   /**

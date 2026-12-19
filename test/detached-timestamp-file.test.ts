@@ -124,6 +124,14 @@ describe('DetachedTimestampFile — deserialize / compatibilidad', () => {
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TrailingGarbageError);
   });
 
+  it('a file whose tree repeats an operation in a node cannot be opened', () => {
+    // header + digest (130 hex chars), then: ff 08 <pending> 08 <pending>
+    const leaf = CANONICAL_OTS_HEX.slice(130);
+    const bad = hexToBytes(CANONICAL_OTS_HEX.slice(0, 130) + 'ff08' + leaf + '08' + leaf);
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(DeserializationError);
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(/repeated/);
+  });
+
   it('fichero truncado (URI incompleta) → TruncatedStreamError', () => {
     const bad = hexToBytes(CANONICAL_OTS_HEX.slice(0, -4));
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TruncatedStreamError);
