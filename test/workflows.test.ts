@@ -23,6 +23,12 @@ function stepsOfEachJob(text: string): string[][] {
     );
 }
 
+/** The text of every job, by its key under `jobs:`. */
+function jobsByName(text: string): Record<string, string> {
+  const blocks = (text.split(/^jobs:\n/m)[1] ?? '').split(/^ {2}(?=[\w-]+:\n)/m).slice(1);
+  return Object.fromEntries(blocks.map((block) => [block.slice(0, block.indexOf(':')), block]));
+}
+
 describe('GitHub workflows', () => {
   it('finds the workflows', () => {
     expect(workflows.map((w) => w.name).sort()).toEqual(['ci.yml', 'codeql.yml']);
@@ -56,6 +62,45 @@ describe('GitHub workflows', () => {
       for (const step of checkouts) {
         expect(step).toMatch(/^ {10}persist-credentials: false$/m);
       }
+    });
+
+    it('holds no npm token: publishing authenticates with the workflow identity', () => {
+      expect(text).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN/);
+    });
+  });
+
+  describe('the job that publishes to npm', () => {
+    const ci = workflows.find((w) => w.name === 'ci.yml')?.text ?? '';
+    const jobs = jobsByName(ci);
+    const publishers = Object.values(jobs).filter((job) => /^ {6}- run: npx --no-install semantic-release$/m.test(job));
+    const job = publishers[0] ?? '';
+
+    it('is the only one', () => {
+      expect(publishers).toHaveLength(1);
+    });
+
+    it('runs only on a push to main', () => {
+      expect(job).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main' && github\.event_name == 'push'$/m);
+    });
+
+    it('runs in the npm environment, which npm checks before trusting the workflow', () => {
+      expect(job).toMatch(/^ {4}environment: npm$/m);
+    });
+
+    it('restores no dependency cache', () => {
+      expect(job).not.toMatch(/^\s+cache:/m);
+      expect(job).toMatch(/^ {10}package-manager-cache: false$/m);
+    });
+
+    it('installs dependencies without running their scripts', () => {
+      expect(job).toMatch(/^ {6}- run: npm ci --ignore-scripts$/m);
+      expect(job).not.toMatch(/^ {6}- run: npm ci$/m);
+    });
+
+    it('uses the Node.js version the build job checked semantic-release on', () => {
+      const first = (text: string) => /^ {10}node-version: (.+)$/m.exec(text)?.[1];
+      expect(first(job)).toBeDefined();
+      expect(first(job)).toBe(first(jobs.build ?? ''));
     });
   });
 });
