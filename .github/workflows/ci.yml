@@ -144,6 +144,8 @@ jobs:
         run: node scripts/runtime-smoke.mjs
       - name: Verify a bundler drops the unused package and keeps a used one working
         run: node scripts/bundle-smoke.mjs
+      - name: Verify TypeScript consumers compile against the packed package
+        run: node scripts/types-smoke.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
