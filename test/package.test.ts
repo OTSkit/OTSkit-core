@@ -42,3 +42,18 @@ describe('package entry points', () => {
     expect(awaiting).toEqual([]);
   });
 });
+
+describe('the release commit', () => {
+  it('carries the lockfile: npm writes the new version there too', () => {
+    type Plugin = string | [string, { assets?: string[] }];
+    const { plugins } = JSON.parse(readFileSync(new URL('../.releaserc.json', import.meta.url), 'utf8')) as {
+      plugins: Plugin[];
+    };
+    const git = plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === '@semantic-release/git');
+    expect(Array.isArray(git) ? git[1].assets : undefined).toEqual([
+      'CHANGELOG.md',
+      'package.json',
+      'package-lock.json',
+    ]);
+  });
+});
