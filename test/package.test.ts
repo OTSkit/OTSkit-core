@@ -9,6 +9,7 @@ type Manifest = {
   main: string;
   module: string;
   types: string;
+  sideEffects: unknown;
   exports: Record<string, Record<string, unknown>>;
   scripts: Record<string, string>;
 };
@@ -23,6 +24,10 @@ describe('package entry points', () => {
 
   it('tools that still read "main" or "module" get that same file', () => {
     expect([manifest.main, manifest.module, manifest.types]).toEqual([entry, entry, './dist/index.d.ts']);
+  });
+
+  it('loading the package only defines its exports, and the manifest says so to bundlers', () => {
+    expect(manifest.sideEffects).toBe(false);
   });
 
   it('the build writes a single format', () => {
