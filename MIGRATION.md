@@ -82,14 +82,18 @@ console.log(tip.msg.length, fileHash.tagName === 'sha256');
 |-----|-----|
 | `verifyAgainstBlockheader(reversedDigest, header)` | `verifyAgainstBlockheader(msg, header)`: pass the message untouched |
 | `timestamp.verifyBitcoin(provider)`, `BlockHeaderProvider` | Walk `allAttestations()` and call a verifier yourself |
-| `verifyBitcoinAttestation(...)` | `verifyAgainstRawHeader(msg, rawHeader)` |
+| `verifyBitcoinAttestation(digest, attestation, rawHeader, headerHeight)` | `verifyAgainstRawHeader(msg, rawHeader)`, with the header of the block at `attestation.height` |
 | `timestamp.isTimestampComplete()` | `hasBitcoinAttestation()`, or the test below to count Litecoin too |
-| `timestamp.directlyVerified()` | Walk `.branches` and `.attestations` |
+| `timestamp.directlyVerified()` | Walk `.branches` and `.attestations`: `firstAttested` below, or `withPending` to reach every pending attestation |
 
 **`verifyAgainstBlockheader` changed meaning without changing its signature.** `merkleroot`
 is the hex string as nodes and explorers print it, and the function reverses it. If you
 reversed the digest, or the merkle root, before calling it, remove that: with the reversal, a
 valid proof now fails.
+
+**Nothing checks the height for you.** `verifyBitcoinAttestation` compared the attestation's
+height with a number you passed in; a raw header carries no height. Fetch the header of the
+block at `attestation.height` from a source you trust, as `verifyBitcoin` does below.
 
 ```ts
 import { VerificationError, verifyAgainstRawHeader } from '@otskit/core';
@@ -115,9 +119,19 @@ export async function verifyBitcoin(
 export const isComplete = (timestamp: Timestamp): boolean =>
   timestamp.getAttestations().some(({ kind }) => kind === 'bitcoin' || kind === 'litecoin');
 
-/** Replaces `directlyVerified`: the first nodes, from the root down, that hold an attestation. */
+/**
+ * Replaces `directlyVerified`: the first nodes, from the root down, that hold an attestation.
+ * Like the old method it stops there, so it never reaches a pending attestation that sits
+ * below another attestation. To find every calendar still to ask, use `withPending`.
+ */
 export const firstAttested = (timestamp: Timestamp): Timestamp[] =>
   timestamp.attestations.length > 0 ? [timestamp] : timestamp.branches.flatMap(({ stamp }) => firstAttested(stamp));
+
+/** Every node that holds a pending attestation, at any depth: `merge` the calendar's reply into it. */
+export const withPending = (timestamp: Timestamp): Timestamp[] => [
+  ...(timestamp.attestations.some(({ kind }) => kind === 'pending') ? [timestamp] : []),
+  ...timestamp.branches.flatMap(({ stamp }) => withPending(stamp)),
+];
 ```
 
 ## 5. Calendars

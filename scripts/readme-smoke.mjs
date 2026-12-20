@@ -126,6 +126,19 @@ try {
     assert.equal(lines.length, 2, `${example.name} reports both attestations: ${stdout}`);
     assert.equal(lines.filter((line) => line.startsWith('Existed before')).length, 1, stdout);
   }
+
+  // The migration guide's replacements for the tree walks, on a pending attestation that
+  // sits below another one: the old walk stops at the first, the full one reaches both.
+  const guide = examples.find(({ source }) => source.includes('export const withPending'));
+  assert.ok(guide, 'MIGRATION.md shows how to reach every pending attestation');
+  const { firstAttested, withPending } = await import(join(dir, `${guide.name}.mjs`));
+  const nested = DetachedTimestampFile.fromBytes(new OpSHA256(), long).timestamp;
+  nested.addAttestation(makePending('https://a.example'));
+  const below = nested.add(new OpSHA256());
+  below.addAttestation(makePending('https://b.example'));
+  below.add(new OpSHA256()).addAttestation(makeBitcoin(1));
+  assert.deepEqual(firstAttested(nested), [nested], 'firstAttested stops at the first attested node');
+  assert.deepEqual(withPending(nested), [nested, below], 'withPending reaches the pending one below it');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
