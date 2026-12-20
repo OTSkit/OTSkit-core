@@ -105,6 +105,8 @@ def main():
             entry['fileDigest'] = detached.file_digest.hex()
             # exact: the reference writes the same bytes back; canonical: it reorders them
             entry['roundtrip'] = 'exact' if out.getbytes() == raw else 'canonical'
+            if entry['roundtrip'] == 'canonical':
+                entry['canonicalSha256'] = hashlib.sha256(out.getbytes()).hexdigest()
             entry['attestations'] = sorted(
                 (describe(msg, att, headers) for msg, att in detached.timestamp.all_attestations()),
                 key=lambda e: json.dumps(e, sort_keys=True),

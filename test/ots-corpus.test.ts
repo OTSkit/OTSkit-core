@@ -29,6 +29,7 @@ interface CorpusFile {
   fileHashOp?: string;
   fileDigest?: string;
   roundtrip?: 'exact' | 'canonical';
+  canonicalSha256?: string;
   attestations?: ExpectedAttestation[];
 }
 
@@ -117,7 +118,8 @@ describe('corpus of real .ots files', () => {
     });
   });
 
-  // Written by a library that did not sort sibling branches: the reference also reorders it.
+  // Written by a library that did not sort sibling branches: the reference also reorders it,
+  // and canonicalSha256 is the hash of the bytes the reference writes.
   it.each(valid.filter((file) => file.roundtrip === 'canonical'))(
     '$path is reordered once into a stable form that keeps every attestation',
     (file) => {
@@ -125,7 +127,7 @@ describe('corpus of real .ots files', () => {
       const written = DetachedTimestampFile.deserialize(raw).serializeToBytes();
       const reread = DetachedTimestampFile.deserialize(written);
       expect(bytesToHex(written)).not.toBe(bytesToHex(raw));
-      expect(written.length).toBe(raw.length);
+      expect(createHash('sha256').update(written).digest('hex')).toBe(file.canonicalSha256);
       expect(bytesToHex(reread.serializeToBytes())).toBe(bytesToHex(written));
       expect(attestationsOf(reread)).toEqual(file.attestations!.map(describeExpected).sort());
     },

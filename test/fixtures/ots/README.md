@@ -28,7 +28,7 @@ Never from this library:
   [python-opentimestamps](https://github.com/opentimestamps/python-opentimestamps) at commit
   `8c3dc6fbdf6fcba054e78643e9df5eccd8c9fce4`: whether the file is valid, its file hash, every
   attestation with the message it commits to, and whether the reference writes the same bytes back
-  (`exact`) or reorders them (`canonical`).
+  (`exact`) or reorders them (`canonical`, with the hash of the bytes it writes in `canonicalSha256`).
 - `headers.json` holds the 80-byte Bitcoin block headers of the attested heights, fetched from
   <https://blockstream.info/api> on 2026-12-19. The generator checks that each header hashes to its
   block hash, and takes from it whether the attested message is the merkle root (`blockTime`, or

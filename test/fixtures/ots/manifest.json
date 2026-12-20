@@ -83,6 +83,7 @@
       "fileHashOp": "ripemd160",
       "fileDigest": "0423ced4914bc5e47aeda314b5993b7bd796fe00",
       "roundtrip": "canonical",
+      "canonicalSha256": "de893da3d599bbd1df4336119db99608c0ea50412fbc08d0079e718f4d527853",
       "attestations": [
         {
           "msg": "5aaa523d23d28b7c856f513256db6f54780a5a3916e47e1a905344ce99dc7d643edf837d4664e75b695f322b",
