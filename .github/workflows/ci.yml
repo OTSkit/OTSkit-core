@@ -159,8 +159,9 @@ jobs:
   release:
     name: Release
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, coverage]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    # Nothing is published below the coverage thresholds: `test` does not measure them.
     # npm trusts this workflow only from this environment (trusted publishing, no token):
     # the coverage job also has id-token: write and must not be able to publish.
     environment: npm

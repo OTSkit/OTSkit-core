@@ -97,6 +97,12 @@ describe('GitHub workflows', () => {
       expect(job).not.toMatch(/^ {6}- run: npm ci$/m);
     });
 
+    it('waits for the build and for the coverage thresholds', () => {
+      const needs = /^ {4}needs: \[(.+)\]$/m.exec(job)?.[1]?.split(', ');
+      expect(needs).toEqual(['build', 'coverage']);
+      expect(jobs.coverage).toMatch(/^ {6}- run: npm run coverage$/m);
+    });
+
     it('uses the Node.js version the build job checked semantic-release on', () => {
       const first = (text: string) => /^ {10}node-version: (.+)$/m.exec(text)?.[1];
       expect(first(job)).toBeDefined();
