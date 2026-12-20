@@ -187,25 +187,25 @@ describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation (M3)', 
     expect(() => DetachedTimestampFile.fromBytes(new OpRIPEMD160(), new Uint8Array(10))).toThrow(WeakHashError);
   });
 
-  it('fromBytesWithHashOp con OpSHA1 sin flag lanza WeakHashError', () => {
-    expect(() => DetachedTimestampFile.fromBytesWithHashOp(new OpSHA1(), new Uint8Array(10))).toThrow(WeakHashError);
+  it('fromBytes con OpSHA1 sin flag lanza WeakHashError', () => {
+    expect(() => DetachedTimestampFile.fromBytes(new OpSHA1(), new Uint8Array(10))).toThrow(WeakHashError);
   });
 
-  it('fromBytesWithHashOp with a non-CryptOp throws TypeError (line 116)', () => {
+  it('fromBytes with a non-CryptOp throws TypeError (line 116)', () => {
     // @ts-expect-error deliberately invalid argument
-    expect(() => DetachedTimestampFile.fromBytesWithHashOp({}, new Uint8Array(10))).toThrow(TypeError);
+    expect(() => DetachedTimestampFile.fromBytes({}, new Uint8Array(10))).toThrow(TypeError);
   });
 
-  it('fromBytesWithHashOp con OpSHA1 y allowWeakHashForLegacyInterop:true permite crear', () => {
-    const dtf = DetachedTimestampFile.fromBytesWithHashOp(new OpSHA1(), new Uint8Array(10), {
+  it('fromBytes con OpSHA1 y allowWeakHashForLegacyInterop:true permite crear', () => {
+    const dtf = DetachedTimestampFile.fromBytes(new OpSHA1(), new Uint8Array(10), {
       allowWeakHashForLegacyInterop: true,
     });
     expect(dtf.fileHashOp).toBeInstanceOf(OpSHA1);
     expect(dtf.fileDigest().length).toBe(20);
   });
 
-  it('fromBytesWithHashOp con OpRIPEMD160 y allowWeakHashForLegacyInterop:true permite crear', () => {
-    const dtf = DetachedTimestampFile.fromBytesWithHashOp(new OpRIPEMD160(), new Uint8Array(10), {
+  it('fromBytes con OpRIPEMD160 y allowWeakHashForLegacyInterop:true permite crear', () => {
+    const dtf = DetachedTimestampFile.fromBytes(new OpRIPEMD160(), new Uint8Array(10), {
       allowWeakHashForLegacyInterop: true,
     });
     expect(dtf.fileHashOp).toBeInstanceOf(OpRIPEMD160);

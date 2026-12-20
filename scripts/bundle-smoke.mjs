@@ -32,9 +32,14 @@ assert.equal(
 );
 
 const consumer = await bundle(`
-  import { BadMagicError, OpSHA256, StreamDeserializationContext, Op, Timestamp, makeMerkleTree, makeBitcoin } from '@otskit/core';
-  const error = new BadMagicError('x');
-  const op = Op.deserialize(new StreamDeserializationContext(new Uint8Array([0x08])));
+  import { DetachedTimestampFile, OpSHA256, Timestamp, makeMerkleTree, makeBitcoin } from '@otskit/core';
+  let error;
+  try {
+    DetachedTimestampFile.deserialize(new Uint8Array(40));
+  } catch (caught) {
+    error = caught;
+  }
+  const op = Timestamp.deserialize(new Uint8Array([0x08, 0x00, 5, 0x88, 0x96, 0x0d, 0x73, 0xd7, 0x19, 1, 1, 1]), new Uint8Array(32)).branches[0].op;
   const leaves = [new Timestamp(new Uint8Array(32)), new Timestamp(new Uint8Array(32).fill(1))];
   makeMerkleTree(leaves).addAttestation(makeBitcoin(5));
   export default {

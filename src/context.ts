@@ -1,4 +1,4 @@
-// src/context.ts
+// src/context.ts — internal reader and writer, not exported by the package.
 import { coded } from './coded.js';
 import { bytesEqual } from './utils.js';
 import {
@@ -6,7 +6,6 @@ import {
   OversizedDataError,
   UndersizedDataError,
   VaruintOverflowError,
-  NonCanonicalVaruintError,
   BadMagicError,
   TrailingGarbageError,
 } from './errors.js';
@@ -61,9 +60,9 @@ export class StreamDeserializationContext {
 
   /**
    * LEB128 varuint: 7 bits per byte, bit 7 = continuation. Padded (non-minimal) encodings are
-   * read, as every OpenTimestamps reader does; `strict` refuses them.
+   * read, as every OpenTimestamps reader does.
    */
-  readVaruint(options?: { strict?: boolean }): number {
+  readVaruint(): number {
     let value = 0;
     let shift = 0;
     let byte: number;
@@ -78,10 +77,6 @@ export class StreamDeserializationContext {
       }
       shift += 7;
     } while (byte & 0x80);
-    // Minimal form: only a single-byte varuint may end in 0x00. `shift` is 7 after one byte.
-    if (options?.strict && shift > 7 && byte === 0) {
-      throw new NonCanonicalVaruintError('varuint encoding is not minimal (overlong)');
-    }
     return value;
   }
 

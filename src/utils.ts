@@ -1,15 +1,15 @@
 import { coded } from './coded.js';
-// src/utils.ts
+// src/utils.ts — internal helpers, not exported by the package.
 
 const HEX_RE = /^[0-9a-fA-F]*$/;
 
 /** Converts a hex string into bytes. Requires even length and hex digits only. */
 export function hexToBytes(hex: string): Uint8Array {
   if (hex.length % 2 !== 0) {
-    throw coded(new Error(`hex string must have even length; got ${hex.length}`), 'OTS_INVALID_HEX');
+    throw coded(new Error(`hex string must have even length; got ${hex.length}`), 'OTS_INVALID_ARGUMENT');
   }
   if (!HEX_RE.test(hex)) {
-    throw coded(new Error('hex string contains non-hex characters'), 'OTS_INVALID_HEX');
+    throw coded(new Error('hex string contains non-hex characters'), 'OTS_INVALID_ARGUMENT');
   }
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) {
@@ -30,16 +30,9 @@ export function bytesToHex(bytes: Uint8Array): string {
 }
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', { fatal: true });
-
 /** Text → UTF-8 bytes. */
 export function textToBytes(text: string): Uint8Array {
   return encoder.encode(text);
-}
-
-/** UTF-8 bytes → text. Throws on invalid sequences (fatal). */
-export function bytesToText(bytes: Uint8Array): string {
-  return decoder.decode(bytes);
 }
 
 /** Byte equality in content-dependent time (not constant-time). */
@@ -59,17 +52,4 @@ export function compareBytes(a: Uint8Array, b: Uint8Array): number {
     if (d !== 0) return d;
   }
   return a.length - b.length;
-}
-
-/** Cryptographically secure random bytes. Fail-closed: throws when no CSPRNG is available. */
-export function randBytes(n: number): Uint8Array {
-  if (n < 0) throw coded(new RangeError('randBytes: n must be >= 0'), 'OTS_OUT_OF_RANGE');
-  const out = new Uint8Array(n);
-  if (n === 0) return out;
-  const c = globalThis.crypto;
-  if (!c || typeof c.getRandomValues !== 'function') {
-    throw coded(new Error('randBytes: secure crypto.getRandomValues is unavailable'), 'OTS_RANDOM_UNAVAILABLE');
-  }
-  c.getRandomValues(out);
-  return out;
 }

@@ -1,7 +1,7 @@
 // src/timestamp.ts
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { Op, OpBinary, MAX_MSG_LENGTH } from './ops.js';
+import { type Op, type OpBinary, MAX_MSG_LENGTH, isBuiltInOp, readOp, writeOp } from './ops.js';
 import {
   type Attestation,
   deserializeAttestation,
@@ -13,6 +13,7 @@ import {
 import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
 import {
   TreeTooDeepError,
+  TimestampTooDeepError,
   DeserializationError,
   EmptyTimestampError,
   MergeError,
@@ -26,13 +27,30 @@ import {
  */
 const MAX_TREE_DEPTH = 255;
 
-function checkDepth(depth: number): void {
+/** Same code either way; only bytes being read are malformed data. */
+function checkDepth(depth: number, reading = false): void {
   if (depth > MAX_TREE_DEPTH) {
-    throw new TreeTooDeepError(`timestamp tree exceeds max depth ${MAX_TREE_DEPTH}`);
+    const message = `timestamp tree exceeds max depth ${MAX_TREE_DEPTH}`;
+    throw reading ? new TreeTooDeepError(message) : new TimestampTooDeepError(message);
   }
 }
 
 let link: (parent: Timestamp, op: Op, stamp: Timestamp) => Timestamp;
+let read: (ctx: StreamDeserializationContext, initialMsg: Uint8Array, depth: number) => Timestamp;
+let write: (ctx: StreamSerializationContext, stamp: Timestamp) => void;
+
+/**
+ * Internal (not exported by the package): reads a tree from a context that may hold more
+ * after it, as the tree inside a `.ots` file does.
+ */
+export function readTimestamp(ctx: StreamDeserializationContext, initialMsg: Uint8Array): Timestamp {
+  return read(ctx, initialMsg, 0);
+}
+
+/** Internal (not exported by the package): writes a tree into a context that already holds something. */
+export function writeTimestamp(ctx: StreamSerializationContext, stamp: Timestamp): void {
+  write(ctx, stamp);
+}
 
 /**
  * Internal (not exported by the package): makes the `op` branch of `parent` point at `stamp`,
@@ -53,13 +71,13 @@ export interface Branch {
   readonly stamp: Timestamp;
 }
 
-/** Canonical binary serialization of an op (tag [+ arg]). */
+/** Canonical binary serialization of an op (tag [+ arg]). Only the eight operations of the format have one. */
 function opToBytes(op: Op): Uint8Array {
-  if (!(op instanceof Op)) {
-    throw coded(new TypeError('expected an Op'), 'OTS_INVALID_ARGUMENT');
+  if (!isBuiltInOp(op)) {
+    throw coded(new TypeError('expected one of the operations of this package'), 'OTS_INVALID_ARGUMENT');
   }
   const ctx = new StreamSerializationContext();
-  op.serialize(ctx);
+  writeOp(ctx, op);
   return ctx.getOutput();
 }
 
@@ -75,20 +93,13 @@ function attestationKey(att: Attestation): string {
   return bytesToHex(ctx.getOutput());
 }
 
-const NO_ARG = new Uint8Array(0);
-
 /**
  * Write order of sibling branches, the one python-opentimestamps uses: by tag,
  * then by raw argument bytes (a shorter argument that is a prefix goes first).
- * Custom ops sharing a tag fall back to their serialized bytes, so the order
- * never depends on insertion.
+ * Two different operations of one node with the same tag are both append or both prepend.
  */
 function compareOps(a: Op, b: Op): number {
-  return (
-    a.tag - b.tag ||
-    compareBytes(a instanceof OpBinary ? a.arg : NO_ARG, b instanceof OpBinary ? b.arg : NO_ARG) ||
-    compareBytes(opToBytes(a), opToBytes(b))
-  );
+  return a.tag - b.tag || compareBytes((a as OpBinary).arg, (b as OpBinary).arg);
 }
 
 /**
@@ -109,6 +120,8 @@ export class Timestamp {
 
   static {
     link = (parent, op, stamp) => parent.#link(op, stamp);
+    read = (ctx, initialMsg, depth) => Timestamp.#deserialize(ctx, initialMsg, depth);
+    write = (ctx, stamp) => stamp.#serialize(ctx, 0);
   }
 
   constructor(msg: Uint8Array) {
@@ -169,12 +182,23 @@ export class Timestamp {
   }
 
   /**
-   * Deserializes a Timestamp. The format does not include the message it operates
-   * on, so it must be supplied (`initialMsg`) to recompute the op results.
-   * @param depth current depth; protects against maliciously deep trees.
+   * Reads a bare tree, the bytes a calendar answers with. The format does not include the
+   * message the tree operates on, so it must be supplied (`initialMsg`) to recompute the
+   * results. The tree must take up the whole input: bytes left over are refused.
+   * A `.ots` file is read with `DetachedTimestampFile.deserialize`.
    */
-  static deserialize(ctx: StreamDeserializationContext, initialMsg: Uint8Array, depth = 0): Timestamp {
-    checkDepth(depth);
+  static deserialize(bytes: Uint8Array, initialMsg: Uint8Array): Timestamp {
+    if (!(bytes instanceof Uint8Array)) {
+      throw coded(new TypeError('Timestamp.deserialize expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+    }
+    const ctx = new StreamDeserializationContext(bytes);
+    const stamp = Timestamp.#deserialize(ctx, initialMsg, 0);
+    ctx.assertEof();
+    return stamp;
+  }
+
+  static #deserialize(ctx: StreamDeserializationContext, initialMsg: Uint8Array, depth: number): Timestamp {
+    checkDepth(depth, true);
     const self = new Timestamp(initialMsg);
     let tag = ctx.readByte();
     while (tag === 0xff) {
@@ -191,7 +215,7 @@ export class Timestamp {
       this.#keepAttestation(deserializeAttestation(ctx));
       return;
     }
-    const op = Op.deserializeFromTag(ctx, tag);
+    const op = readOp(ctx, tag);
     const key = opKey(op);
     // As python-opentimestamps does: a second branch would silently replace the first.
     if (this.#ops.has(key)) {
@@ -205,19 +229,22 @@ export class Timestamp {
         cause: err,
       });
     }
-    const stamp = Timestamp.deserialize(ctx, result, depth + 1);
+    const stamp = Timestamp.#deserialize(ctx, result, depth + 1);
     this.#ops.set(key, { op, stamp });
   }
 
   /**
-   * Serializes this node in a deterministic order that does not depend on insertion:
-   * attestations first (by tag, then content), then branches (by op tag, then raw
-   * argument bytes), as python-opentimestamps writes them. Reading accepts any order,
-   * so re-serializing a file written by another tool may reorder its siblings.
-   * A node that several branches share is written once per path that reaches it.
+   * The bare tree as bytes, without the message it operates on (a `.ots` file is written with
+   * `DetachedTimestampFile`). The order is deterministic and does not depend on insertion:
+   * attestations first (by tag, then content), then branches (by op tag, then raw argument
+   * bytes), as python-opentimestamps writes them. Reading accepts any order, so writing back
+   * a tree made by another tool may reorder its siblings. A node that several branches share
+   * is written once per path that reaches it. A tree that cannot be written gives no bytes.
    */
-  serialize(ctx: StreamSerializationContext): void {
+  serializeToBytes(): Uint8Array {
+    const ctx = new StreamSerializationContext();
     this.#serialize(ctx, 0);
+    return ctx.getOutput();
   }
 
   #serialize(ctx: StreamSerializationContext, depth: number): void {
@@ -237,7 +264,7 @@ export class Timestamp {
     }
     for (const { op, stamp } of branches) {
       if (index < total - 1) ctx.writeByte(0xff);
-      op.serialize(ctx);
+      writeOp(ctx, op);
       stamp.#serialize(ctx, depth + 1);
       index++;
     }

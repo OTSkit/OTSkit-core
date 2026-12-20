@@ -25,16 +25,6 @@ export function catSha256(left: Timestamp, right: Timestamp): Timestamp {
 }
 
 /**
- * Like `catSha256` but with double SHA256 (Bitcoin-style):
- * `SHA256(SHA256(left.msg ++ right.msg))`. The second `add(OpSHA256)` deduplicates by
- * canonical key, so repeating the call creates no extra nodes (fixes B2).
- */
-export function catSha256d(left: Timestamp, right: Timestamp): Timestamp {
-  const sha256Node = catSha256(left, right);
-  return sha256Node.add(new OpSHA256());
-}
-
-/**
  * Builds a Merkle tree (Merkle-Mountain-Range) from a list of timestamps and
  * returns the root. The input timestamps are mutated in-place: once an
  * attestation is sealed at the root, every leaf holds the full path to it.

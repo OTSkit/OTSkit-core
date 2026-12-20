@@ -1,19 +1,19 @@
 // test/tree-shape.test.ts
 // B5: the shape of a tree built in memory — shared nodes, cycles, occupied branches and depth.
 import { describe, it, expect } from 'vitest';
-import { Timestamp, linkBranch } from '../src/timestamp.js';
+import { Timestamp, linkBranch, readTimestamp, writeTimestamp } from '../src/timestamp.js';
 import * as api from '../src/index.js';
 import { makeMerkleTree } from '../src/merkle.js';
-import { Op, OpAppend, OpPrepend, OpReverse, OpSHA256 } from '../src/ops.js';
+import { OpAppend, OpReverse, OpSHA256 } from '../src/ops.js';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import { makeBitcoin } from '../src/notary.js';
-import { MergeError, TimestampCycleError, TreeTooDeepError } from '../src/errors.js';
+import { MergeError, TimestampCycleError, TimestampTooDeepError, TreeTooDeepError } from '../src/errors.js';
 
 const ZEROS = new Uint8Array(32);
 
 const write = (ts: Timestamp): Uint8Array => {
   const ctx = new StreamSerializationContext();
-  ts.serialize(ctx);
+  writeTimestamp(ctx, ts);
   return ctx.getOutput();
 };
 
@@ -31,21 +31,6 @@ const chain = (edges: number): Timestamp => {
   tip.addAttestation(makeBitcoin(5));
   return root;
 };
-
-/** A third-party operation that shortens the message: the only way a tree can lead back to an ancestor. */
-class OpFirstByte extends Op {
-  readonly tag = 0x99;
-  readonly tagName = 'first-byte';
-  call(msg: Uint8Array): Uint8Array {
-    return new Uint8Array(msg.subarray(0, 1));
-  }
-  serialize(ctx: StreamSerializationContext): void {
-    ctx.writeByte(this.tag);
-  }
-  equals(other: Op): boolean {
-    return other instanceof OpFirstByte;
-  }
-}
 
 describe('linking a branch to an existing node is not part of the public API', () => {
   it('Timestamp has no addExisting', () => {
@@ -72,16 +57,6 @@ describe('a link never closes a cycle', () => {
     expect(() => linkBranch(b, new OpReverse(), a)).toThrow(TimestampCycleError);
     b.addAttestation(makeBitcoin(5));
     expect(heights(a)).toEqual([5]);
-  });
-
-  it('a Merkle tree over a node and its own ancestor is refused and leaves the tree as it was', () => {
-    const right = new Timestamp(new Uint8Array([2]));
-    const concat = right.add(new OpPrepend(new Uint8Array([1])));
-    const left = concat.add(new OpFirstByte()); // msg [1]: pairing it with `right` leads back to `concat`
-    expect(() => makeMerkleTree([left, right])).toThrow(TimestampCycleError);
-    expect(left.branches).toHaveLength(0);
-    left.addAttestation(makeBitcoin(5));
-    expect(heights(right)).toEqual([5]);
   });
 
   it('a node that two branches share can still be linked from above', () => {
@@ -139,19 +114,19 @@ describe('a Merkle tree over a leaf that already has the branch keeps what hung 
 describe('depth limit: 255 operations in a row, the most python-opentimestamps reads', () => {
   it('a chain of 255 is written and read back', () => {
     const root = chain(255);
-    const back = Timestamp.deserialize(new StreamDeserializationContext(write(root)), ZEROS);
+    const back = readTimestamp(new StreamDeserializationContext(write(root)), ZEROS);
     expect(back.equals(root)).toBe(true);
   });
 
   it('a chain of 256 is not written', () => {
     const attempt = () => write(chain(256));
-    expect(attempt).toThrow(TreeTooDeepError);
+    expect(attempt).toThrow(TimestampTooDeepError);
     expect(attempt).toThrow(expect.objectContaining({ code: 'OTS_TREE_TOO_DEEP' }));
   });
 
   it('a chain of 256 is not read', () => {
     const bytes = new Uint8Array([...new Array<number>(256).fill(0x08), 0x00, ...write(chain(0)).subarray(1)]);
-    expect(() => Timestamp.deserialize(new StreamDeserializationContext(bytes), ZEROS)).toThrow(TreeTooDeepError);
+    expect(() => readTimestamp(new StreamDeserializationContext(bytes), ZEROS)).toThrow(TreeTooDeepError);
   });
 
   const deep = chain(20000);
@@ -165,7 +140,7 @@ describe('depth limit: 255 operations in a row, the most python-opentimestamps r
     ['merge into an empty node', () => new Timestamp(ZEROS).merge(deep)],
     ['merge into itself', () => deep.merge(deep)],
   ] as const)('%s over a chain of 20 000 fails with the depth code, not by exhausting the stack', (_name, run) => {
-    expect(run).toThrow(TreeTooDeepError);
+    expect(run).toThrow(TimestampTooDeepError);
   });
 });
 

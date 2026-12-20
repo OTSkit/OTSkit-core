@@ -1,8 +1,8 @@
 // src/detached-timestamp-file.ts
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { Op, CryptOp, OpSHA1, OpRIPEMD160 } from './ops.js';
-import { Timestamp } from './timestamp.js';
+import { type FileHashOp, OpSHA1, OpRIPEMD160, hashFile, isFileHashOp, readOp, writeOp } from './ops.js';
+import { Timestamp, readTimestamp, writeTimestamp } from './timestamp.js';
 import { DeserializationError, UnsupportedVersionError, WeakHashError } from './errors.js';
 
 /** Explicit opt-in to build a file hashed with SHA-1 or RIPEMD-160. Only the exact `true` counts. */
@@ -11,12 +11,15 @@ export interface WeakHashOptions {
 }
 
 /**
- * The one rule every way of building a file goes through: the file hash is a CryptOp,
- * and SHA-1 / RIPEMD-160 only with the explicit legacy option.
+ * The one rule every way of building a file goes through: the file hash is SHA-256, SHA-1
+ * or RIPEMD-160, and the last two only with the explicit legacy option.
  */
-function checkFileHashOp(fileHashOp: CryptOp, options: WeakHashOptions | undefined): void {
-  if (!(fileHashOp instanceof CryptOp)) {
-    throw coded(new TypeError('DetachedTimestampFile: fileHashOp must be a CryptOp'), 'OTS_INVALID_ARGUMENT');
+function checkFileHashOp(fileHashOp: FileHashOp, options: WeakHashOptions | undefined): void {
+  if (!isFileHashOp(fileHashOp)) {
+    throw coded(
+      new TypeError('DetachedTimestampFile: fileHashOp must be OpSHA256, OpSHA1 or OpRIPEMD160'),
+      'OTS_INVALID_ARGUMENT',
+    );
   }
   if (
     (fileHashOp instanceof OpSHA1 || fileHashOp instanceof OpRIPEMD160) &&
@@ -47,11 +50,11 @@ const MAJOR_VERSION = 1;
  * Immutable: the hash op and the tree are fixed at construction.
  */
 export class DetachedTimestampFile {
-  readonly fileHashOp: CryptOp;
+  readonly fileHashOp: FileHashOp;
   readonly timestamp: Timestamp;
 
   /** SHA-1 and RIPEMD-160 need `{ allowWeakHashForLegacyInterop: true }`; reading a file needs nothing. */
-  constructor(fileHashOp: CryptOp, timestamp: Timestamp, options?: WeakHashOptions) {
+  constructor(fileHashOp: FileHashOp, timestamp: Timestamp, options?: WeakHashOptions) {
     checkFileHashOp(fileHashOp, options);
     if (!(timestamp instanceof Timestamp)) {
       throw coded(new TypeError('DetachedTimestampFile: timestamp must be a Timestamp'), 'OTS_INVALID_ARGUMENT');
@@ -74,19 +77,14 @@ export class DetachedTimestampFile {
     return this.timestamp.getDigest();
   }
 
-  /** Writes the `.ots` file into the context: magic → version → op → digest → tree. */
-  serialize(ctx: StreamSerializationContext): void {
-    ctx.writeBytes(HEADER_MAGIC);
-    ctx.writeByte(MAJOR_VERSION);
-    this.fileHashOp.serialize(ctx);
-    ctx.writeBytes(this.timestamp.msg);
-    this.timestamp.serialize(ctx);
-  }
-
-  /** Serializes the whole `.ots` file to bytes. */
+  /** The whole `.ots` file as bytes: magic → version → op → digest → tree. */
   serializeToBytes(): Uint8Array {
     const ctx = new StreamSerializationContext();
-    this.serialize(ctx);
+    ctx.writeBytes(HEADER_MAGIC);
+    ctx.writeByte(MAJOR_VERSION);
+    writeOp(ctx, this.fileHashOp);
+    ctx.writeBytes(this.timestamp.msg);
+    writeTimestamp(ctx, this.timestamp);
     return ctx.getOutput();
   }
 
@@ -104,40 +102,31 @@ export class DetachedTimestampFile {
     if (major !== MAJOR_VERSION) {
       throw new UnsupportedVersionError(`unsupported .ots major version ${major}`);
     }
-    const op = Op.deserialize(ctx);
-    if (!(op instanceof CryptOp)) {
+    const op = readOp(ctx, ctx.readByte());
+    if (!isFileHashOp(op)) {
       throw new DeserializationError('file hash operation must be a cryptographic hash');
     }
     const fileHash = ctx.read(op.digestLength);
-    const timestamp = Timestamp.deserialize(ctx, fileHash);
+    const timestamp = readTimestamp(ctx, fileHash);
     ctx.assertEof();
     return new DetachedTimestampFile(op, timestamp, LEGACY);
   }
 
-  /** Creates a new `.ots` by hashing the full content of a file. Never with SHA-1 or RIPEMD-160. */
-  static fromBytes(fileHashOp: CryptOp, fileContent: Uint8Array): DetachedTimestampFile {
-    return DetachedTimestampFile.fromBytesWithHashOp(fileHashOp, fileContent);
-  }
-
   /**
-   * Creates a new `.ots` by hashing the file with any op, including weak hashes.
+   * Creates a new `.ots` by hashing the full content of a file.
    * Requires an explicit `{ allowWeakHashForLegacyInterop: true }` for SHA-1 or RIPEMD-160.
    */
-  static fromBytesWithHashOp(
-    fileHashOp: CryptOp,
-    fileContent: Uint8Array,
-    options?: WeakHashOptions,
-  ): DetachedTimestampFile {
+  static fromBytes(fileHashOp: FileHashOp, fileContent: Uint8Array, options?: WeakHashOptions): DetachedTimestampFile {
     // Checked before hashing: a refused op does not cost a pass over the whole file.
     checkFileHashOp(fileHashOp, options);
-    return new DetachedTimestampFile(fileHashOp, new Timestamp(fileHashOp.hashFile(fileContent)), options);
+    return new DetachedTimestampFile(fileHashOp, new Timestamp(hashFile(fileHashOp, fileContent)), options);
   }
 
   /**
    * Creates a new `.ots` from an already-computed file digest.
    * Requires an explicit `{ allowWeakHashForLegacyInterop: true }` for SHA-1 or RIPEMD-160.
    */
-  static fromHash(fileHashOp: CryptOp, fileDigest: Uint8Array, options?: WeakHashOptions): DetachedTimestampFile {
+  static fromHash(fileHashOp: FileHashOp, fileDigest: Uint8Array, options?: WeakHashOptions): DetachedTimestampFile {
     return new DetachedTimestampFile(fileHashOp, new Timestamp(fileDigest), options);
   }
 

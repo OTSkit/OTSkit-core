@@ -1,21 +1,13 @@
-// src/index.ts
-export * from './errors.js';
-export * from './utils.js';
-export { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-export {
-  Op,
-  OpBinary,
-  OpUnary,
-  CryptOp,
-  OpAppend,
-  OpPrepend,
-  OpReverse,
-  OpHexlify,
-  OpSHA1,
-  OpRIPEMD160,
-  OpSHA256,
-  OpKECCAK256,
-} from './ops.js';
+// src/index.ts — the whole public surface of the package. Every name is listed: no `export *`.
+// A change here is a change of the contract; `npm run api:check` compares the built
+// declarations with the approved copy in `api/index.d.ts`.
+export type { OtsErrorCode } from './errors.js';
+export { OtsError, DeserializationError, VerificationError } from './errors.js';
+import type { Op as OpClass } from './ops.js';
+export type { FileHashOp } from './ops.js';
+/** Any of the eight operations. A type only: there is no class to extend or to build. */
+export type Op = OpClass;
+export { OpAppend, OpPrepend, OpReverse, OpHexlify, OpSHA1, OpRIPEMD160, OpSHA256, OpKECCAK256 } from './ops.js';
 export type {
   Attestation,
   PendingAttestation,
@@ -29,13 +21,8 @@ export {
   makeBitcoin,
   makeLitecoin,
   makeUnknown,
-  deserializeAttestation,
-  serializeAttestation,
-  compareAttestations,
-  attestationsEqual,
   verifyAgainstBlockheader,
   verifyAgainstRawHeader,
-  verifyBitcoinAttestation,
 } from './notary.js';
 export type { Branch } from './timestamp.js';
 export { Timestamp } from './timestamp.js';

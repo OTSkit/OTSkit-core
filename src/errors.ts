@@ -4,10 +4,12 @@
  * Stable identifier of a failure. It is the contract: a code keeps its meaning across minor
  * versions, while `message` is a diagnostic for people and may change in any release.
  *
- * The `OTS_INVALID_ARGUMENT`, `OTS_OUT_OF_RANGE`, `OTS_INVALID_HEX`, `OTS_RANDOM_UNAVAILABLE`
- * and `OTS_INTERNAL_ERROR` codes travel on native `TypeError` / `RangeError` / `Error` objects
- * (a wrong call, not a wrong file); every other code belongs to exactly one {@link OtsError}
- * subclass. New codes may be added in a minor version, so keep a default branch.
+ * The `OTS_INVALID_ARGUMENT`, `OTS_OUT_OF_RANGE` and `OTS_INTERNAL_ERROR` codes travel on native
+ * `TypeError` / `RangeError` / `Error` objects (a wrong call, not a wrong file); every other
+ * code travels on an {@link OtsError}. The package exports three classes to catch by:
+ * `OtsError` (any of them), `DeserializationError` (bytes that are not a valid proof) and
+ * `VerificationError`. Tell the rest apart by `code`, not by class.
+ * New codes may be added in a minor version, so keep a default branch.
  */
 export type OtsErrorCode =
   | 'OTS_MALFORMED_DATA'
@@ -17,7 +19,6 @@ export type OtsErrorCode =
   | 'OTS_DATA_TOO_SHORT'
   | 'OTS_TREE_TOO_DEEP'
   | 'OTS_VARUINT_OVERFLOW'
-  | 'OTS_NON_CANONICAL_VARUINT'
   | 'OTS_TRAILING_GARBAGE'
   | 'OTS_UNKNOWN_OPERATION'
   | 'OTS_INVALID_URI'
@@ -33,8 +34,6 @@ export type OtsErrorCode =
   | 'OTS_WEAK_HASH'
   | 'OTS_INVALID_ARGUMENT'
   | 'OTS_OUT_OF_RANGE'
-  | 'OTS_INVALID_HEX'
-  | 'OTS_RANDOM_UNAVAILABLE'
   | 'OTS_INTERNAL_ERROR';
 
 /**
@@ -80,9 +79,15 @@ export class UndersizedDataError extends DeserializationError {
   override readonly code = 'OTS_DATA_TOO_SHORT';
 }
 
-/** The timestamp tree nests deeper than allowed (DoS defense). */
+/** The timestamp tree being read nests deeper than allowed (DoS defense). */
 export class TreeTooDeepError extends DeserializationError {
   override readonly name = 'TreeTooDeepError';
+  override readonly code = 'OTS_TREE_TOO_DEEP';
+}
+
+/** A tree in memory nests deeper than can be written, merged or walked. Not a parsing error. */
+export class TimestampTooDeepError extends OtsError {
+  override readonly name = 'TimestampTooDeepError';
   override readonly code = 'OTS_TREE_TOO_DEEP';
 }
 
@@ -90,12 +95,6 @@ export class TreeTooDeepError extends DeserializationError {
 export class VaruintOverflowError extends DeserializationError {
   override readonly name = 'VaruintOverflowError';
   override readonly code = 'OTS_VARUINT_OVERFLOW';
-}
-
-/** A LEB128 varuint uses more bytes than necessary (non-canonical/overlong encoding). */
-export class NonCanonicalVaruintError extends DeserializationError {
-  override readonly name = 'NonCanonicalVaruintError';
-  override readonly code = 'OTS_NON_CANONICAL_VARUINT';
 }
 
 /** Bytes remain after deserializing everything expected. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { catSha256, catSha256d, makeMerkleTree } from '../src/merkle.js';
+import { catSha256, makeMerkleTree } from '../src/merkle.js';
 import { EmptyMerkleTreeError } from '../src/errors.js';
 import { Timestamp } from '../src/timestamp.js';
 import { OpAppend, OpPrepend, OpSHA256 } from '../src/ops.js';
@@ -49,27 +49,6 @@ describe('catSha256', () => {
     expect(() => catSha256(t, {})).toThrow(TypeError);
     // @ts-expect-error deliberately invalid input
     expect(() => catSha256({}, t)).toThrow(TypeError);
-  });
-});
-
-describe('catSha256d', () => {
-  it('la punta es SHA256(SHA256(left.msg ++ right.msg))', () => {
-    const left = new Timestamp(new Uint8Array([0x01]));
-    const right = new Timestamp(new Uint8Array([0x02]));
-    const tip = catSha256d(left, right);
-    const once = new OpSHA256().call(new Uint8Array([0x01, 0x02]));
-    const twice = new OpSHA256().call(once);
-    expect(Array.from(tip.msg)).toEqual(Array.from(twice));
-  });
-
-  it('no duplica ramas al llamarse dos veces sobre las mismas hojas (dedup, B2)', () => {
-    const left = new Timestamp(new Uint8Array([0x01]));
-    const right = new Timestamp(new Uint8Array([0x02]));
-    const first = catSha256d(left, right);
-    const second = catSha256d(left, right);
-    expect(second).toBe(first); // mismo nodo doble, no uno nuevo
-    expect(right.branches.length).toBe(1); // una sola rama OpPrepend
-    expect(left.branches.length).toBe(1); // una sola rama OpAppend
   });
 });
 

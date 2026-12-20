@@ -135,6 +135,8 @@ jobs:
           test -f dist/index.js
           test ! -e dist/index.cjs
           test -f dist/index.d.ts
+      - name: Verify the public API is the approved one
+        run: npm run api:check
       # Keep this version equal to the minimum in package.json "engines".
       - name: Use minimum supported runtime
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

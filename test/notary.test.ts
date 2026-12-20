@@ -8,16 +8,19 @@ import {
   makeLitecoin,
   makeUnknown,
   deserializeAttestation,
-  serializeAttestation,
+  writeAttestation,
+  parseAttestation,
   compareAttestations,
-  attestationsEqual,
   verifyAgainstBlockheader,
   verifyAgainstRawHeader,
-  verifyBitcoinAttestation,
 } from '../src/notary.js';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import { TruncatedStreamError, OversizedDataError, TrailingGarbageError, DeserializationError } from '../src/errors.js';
 import type { Attestation } from '../src/notary.js';
+
+/** The door a hand-written attestation goes through before it is written. */
+const serializeAttestation = (ctx: StreamSerializationContext, att: Attestation): void =>
+  writeAttestation(ctx, parseAttestation(att));
 
 describe('factories', () => {
   it('makePending fija el tag correcto y conserva uri/uriBytes', () => {
@@ -254,7 +257,7 @@ describe('serializeAttestation / round-trip', () => {
   });
 });
 
-// ─── Task 5: compareAttestations + attestationsEqual ───────────────────────────
+// ─── Task 5: compareAttestations ───────────────────────────
 
 describe('compareAttestations', () => {
   it('ordena por tag entre tipos distintos', () => {
@@ -283,31 +286,6 @@ describe('compareAttestations', () => {
     expect(
       compareAttestations(makeUnknown(tag, new Uint8Array([1])), makeUnknown(tag, new Uint8Array([2]))),
     ).toBeLessThan(0);
-  });
-});
-
-describe('attestationsEqual', () => {
-  it('iguales por tipo y contenido', () => {
-    expect(attestationsEqual(makeBitcoin(5), makeBitcoin(5))).toBe(true);
-    expect(attestationsEqual(makeBitcoin(5), makeBitcoin(6))).toBe(false);
-    expect(attestationsEqual(makePending('a'), makePending('a'))).toBe(true);
-    expect(attestationsEqual(makePending('a'), makePending('b'))).toBe(false);
-  });
-
-  it('distinto kind → false', () => {
-    expect(attestationsEqual(makeBitcoin(5), makeLitecoin(5))).toBe(false);
-  });
-
-  it('unknown iguales y distintos', () => {
-    const tag = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(attestationsEqual(makeUnknown(tag, new Uint8Array([1])), makeUnknown(tag, new Uint8Array([1])))).toBe(true);
-    expect(attestationsEqual(makeUnknown(tag, new Uint8Array([1])), makeUnknown(tag, new Uint8Array([2])))).toBe(false);
-  });
-
-  it('mismo kind pero tag distinto (unknown) → false', () => {
-    const t1 = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
-    const t2 = new Uint8Array([8, 7, 6, 5, 4, 3, 2, 1]);
-    expect(attestationsEqual(makeUnknown(t1, new Uint8Array(0)), makeUnknown(t2, new Uint8Array(0)))).toBe(false);
   });
 });
 
@@ -412,26 +390,6 @@ describe('verifyAgainstBlockheader', () => {
 
   it('a merkle root in uppercase hex verifies', () => {
     expect(verifyAgainstBlockheader(digestOk, { merkleroot: ROOT.toUpperCase(), time: 7 })).toBe(7);
-  });
-});
-
-// ─── M1: verifyBitcoinAttestation — vincular altura al header ─────────────────
-
-describe('verifyBitcoinAttestation (M1)', () => {
-  const genesisRawHeader = hexToBytes(GENESIS_RAW_HEADER_HEX);
-  const genesisMerkleRootInternal = hexToBytes('3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a');
-  const GENESIS_TIME = 1231006505;
-
-  it('headerHeight distinto de attestation.height → lanza VerificationError', () => {
-    const att = makeBitcoin(500);
-    expect(() => verifyBitcoinAttestation(genesisMerkleRootInternal, att, genesisRawHeader, 501)).toThrow(
-      VerificationError,
-    );
-  });
-
-  it('headerHeight igual a attestation.height y digest correcto → devuelve block.time', () => {
-    const att = makeBitcoin(0);
-    expect(verifyBitcoinAttestation(genesisMerkleRootInternal, att, genesisRawHeader, 0)).toBe(GENESIS_TIME);
   });
 });
 

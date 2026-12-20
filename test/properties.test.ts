@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
-import { Timestamp } from '../src/timestamp.js';
+import { Timestamp, readTimestamp, writeTimestamp } from '../src/timestamp.js';
 import { OtsError } from '../src/errors.js';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import { makeBitcoin, makeLitecoin, makePending, makeUnknown, type Attestation } from '../src/notary.js';
@@ -204,7 +204,7 @@ function build(msg: Uint8Array, ...shapes: Shape[]): Timestamp {
 
 function write(timestamp: Timestamp): Uint8Array {
   const ctx = new StreamSerializationContext();
-  timestamp.serialize(ctx);
+  writeTimestamp(ctx, timestamp);
   return ctx.getOutput();
 }
 
@@ -220,7 +220,7 @@ describe('a tree built through the API', () => {
         const tree = build(msg, description);
         const written = write(tree);
         const ctx = new StreamDeserializationContext(written);
-        const reread = Timestamp.deserialize(ctx, msg);
+        const reread = readTimestamp(ctx, msg);
         ctx.assertEof();
         expect(reread.equals(tree)).toBe(true);
         expect(tree.equals(reread)).toBe(true);
@@ -245,8 +245,8 @@ describe('a tree built through the API', () => {
       fc.property(message, shape, message, shape, (firstMsg, first, secondMsg, second) => {
         const [a, b] = [build(firstMsg, first), build(secondMsg, second)];
         const ctx = new StreamDeserializationContext(concat(write(a), write(b)));
-        expect(Timestamp.deserialize(ctx, firstMsg).equals(a)).toBe(true);
-        expect(Timestamp.deserialize(ctx, secondMsg).equals(b)).toBe(true);
+        expect(readTimestamp(ctx, firstMsg).equals(a)).toBe(true);
+        expect(readTimestamp(ctx, secondMsg).equals(b)).toBe(true);
         ctx.assertEof();
       }),
       { numRuns: 300 },

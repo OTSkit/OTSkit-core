@@ -34,13 +34,35 @@ const consumers = {
     import { stampOf } from './cjs.cjs';
     const stamp: Timestamp = stampOf(DetachedTimestampFile.fromHash(new OpSHA256(), new Uint8Array(32)));
     export const length: number = stamp.msg.length;
+    // What a client does with a calendar answer: bytes in, a tree out, bytes back.
+    const answer: Timestamp = (stamp.constructor as typeof Timestamp).deserialize(new Uint8Array(1), stamp.msg);
+    export const bytes: Uint8Array = answer.serializeToBytes();
     // @ts-expect-error the message is read-only
     stamp.msg = new Uint8Array(1);
   `,
   // CommonJS because the consumer's package.json has no "type".
   'plain.ts': `
-    import { Timestamp } from '@otskit/core';
+    import { Timestamp, OpSHA256, OpKECCAK256, DetachedTimestampFile, DeserializationError } from '@otskit/core';
+    import type { Op, FileHashOp, Branch } from '@otskit/core';
     export const stamp: Timestamp = new Timestamp(new Uint8Array(32));
+    export const op: Op = new OpSHA256();
+    export const fileHash: FileHashOp = new OpSHA256();
+    export const ops: Op[] = stamp.branches.map((branch: Branch) => branch.op);
+    export const caught = (e: unknown): boolean => e instanceof DeserializationError;
+    // @ts-expect-error the depth counter is not an argument
+    Timestamp.deserialize(new Uint8Array(1), new Uint8Array(32), 0);
+    // @ts-expect-error a tree is written to bytes, not into a writer of the caller
+    stamp.serialize({ writeByte() {}, writeBytes() {} });
+    // @ts-expect-error Op is a type: there is no class to extend or build
+    export const base: unknown = Op;
+    // @ts-expect-error an object that looks like an operation is not one
+    stamp.add({ tag: 1, tagName: 'x', call: (m: Uint8Array) => m, equals: () => false });
+    // @ts-expect-error keccak256 is a tree operation, not a file hash
+    DetachedTimestampFile.fromHash(new OpKECCAK256(), new Uint8Array(32));
+    // @ts-expect-error the readers and writers are not exported
+    import('@otskit/core').then((core) => core.StreamDeserializationContext);
+    // @ts-expect-error only three error classes are exported; the rest are told apart by code
+    import('@otskit/core').then((core) => core.BadMagicError);
     // @ts-expect-error the message of a timestamp is bytes, not text
     new Timestamp('not bytes');
   `,

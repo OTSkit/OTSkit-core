@@ -1,13 +1,13 @@
 // test/error-codes.test.ts
 // A wrong call keeps its native class (TypeError / RangeError / Error) and also carries a code.
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
 import { catSha256, makeMerkleTree } from '../src/merkle.js';
 import { makeBitcoin, makeLitecoin, makeUnknown } from '../src/notary.js';
 import { OpAppend, OpSHA256, buildTagTable } from '../src/ops.js';
 import { Timestamp } from '../src/timestamp.js';
-import { hexToBytes, randBytes } from '../src/utils.js';
+import { hexToBytes } from '../src/utils.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const bad = (value: unknown): any => value;
@@ -85,8 +85,8 @@ const CASES: ReadonlyArray<readonly [string, () => unknown, ErrorConstructor, st
     'OTS_INVALID_ARGUMENT',
   ],
   [
-    'fromBytesWithHashOp without a hash operation',
-    () => DetachedTimestampFile.fromBytesWithHashOp(bad({}), D32),
+    'fromBytes without a hash operation',
+    () => DetachedTimestampFile.fromBytes(bad({}), D32),
     TypeError,
     'OTS_INVALID_ARGUMENT',
   ],
@@ -114,7 +114,12 @@ const CASES: ReadonlyArray<readonly [string, () => unknown, ErrorConstructor, st
     'OTS_INVALID_ARGUMENT',
   ],
   ['an append whose argument is not bytes', () => new OpAppend(bad('x')), TypeError, 'OTS_INVALID_ARGUMENT'],
-  ['hashing a file that is not bytes', () => new OpSHA256().hashFile(bad('x')), TypeError, 'OTS_INVALID_ARGUMENT'],
+  [
+    'hashing a file that is not bytes',
+    () => DetachedTimestampFile.fromBytes(new OpSHA256(), bad('x')),
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
   ['a Timestamp whose message is not bytes', () => new Timestamp(bad('x')), TypeError, 'OTS_INVALID_ARGUMENT'],
   [
     'a Timestamp whose message is over 4096 bytes',
@@ -134,9 +139,8 @@ const CASES: ReadonlyArray<readonly [string, () => unknown, ErrorConstructor, st
     TypeError,
     'OTS_INVALID_ARGUMENT',
   ],
-  ['hex of odd length', () => hexToBytes('abc'), Error, 'OTS_INVALID_HEX'],
-  ['hex with other characters', () => hexToBytes('zz'), Error, 'OTS_INVALID_HEX'],
-  ['a negative number of random bytes', () => randBytes(-1), RangeError, 'OTS_OUT_OF_RANGE'],
+  ['hex of odd length', () => hexToBytes('abc'), Error, 'OTS_INVALID_ARGUMENT'],
+  ['hex with other characters', () => hexToBytes('zz'), Error, 'OTS_INVALID_ARGUMENT'],
   [
     'two operations registered with one tag',
     () =>
@@ -159,19 +163,5 @@ describe('a wrong call keeps its native error class and carries a code', () => {
     }
     expect(caught).toBeInstanceOf(NativeClass);
     expect((caught as { code?: unknown }).code).toBe(code);
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it('no secure random source is its own code, not a wrong argument', () => {
-    vi.stubGlobal('crypto', undefined);
-    let caught: unknown;
-    try {
-      randBytes(8);
-    } catch (e) {
-      caught = e;
-    }
-    expect(caught).toBeInstanceOf(Error);
-    expect((caught as { code?: unknown }).code).toBe('OTS_RANDOM_UNAVAILABLE');
   });
 });

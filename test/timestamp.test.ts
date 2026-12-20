@@ -1,16 +1,15 @@
 // test/timestamp.test.ts
 import { describe, it, expect } from 'vitest';
-import { Timestamp } from '../src/timestamp.js';
-// @ts-expect-error BlockHeaderProvider is gone with verifyBitcoin; this line fails typecheck if it comes back
-import type { BlockHeaderProvider as _BlockHeaderProvider } from '../src/index.js';
-import { Op, OpSHA256, OpSHA1, OpAppend, OpPrepend, OpReverse } from '../src/ops.js';
+import { Timestamp, readTimestamp, writeTimestamp } from '../src/timestamp.js';
+import { type Op, MAX_MSG_LENGTH, OpSHA256, OpSHA1, OpAppend, OpPrepend, OpReverse } from '../src/ops.js';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import {
   makePending,
   makeBitcoin,
   makeLitecoin,
   makeUnknown,
-  serializeAttestation,
+  writeAttestation,
+  parseAttestation,
   verifyAgainstRawHeader,
 } from '../src/notary.js';
 import type { Attestation } from '../src/notary.js';
@@ -35,7 +34,7 @@ const de = (bytes: number[] | Uint8Array) =>
 
 const reserialize = (ts: Timestamp): number[] => {
   const sc = new StreamSerializationContext();
-  ts.serialize(sc);
+  writeTimestamp(sc, ts);
   return Array.from(sc.getOutput());
 };
 
@@ -46,6 +45,10 @@ const pendingBytes = (uri: string): number[] => {
 };
 
 // ─── L2: addAttestation / attestations inmutables ────────────────────────────
+
+/** The door a hand-written attestation goes through before it is written. */
+const serializeAttestation = (ctx: StreamSerializationContext, att: Attestation): void =>
+  writeAttestation(ctx, parseAttestation(att));
 
 describe('Timestamp — addAttestation / attestations inmutables (L2)', () => {
   it('addAttestation adds a valid attestation, visible through the getter', () => {
@@ -94,7 +97,7 @@ describe('Timestamp — constructor', () => {
   });
 
   it('rechaza msg mayor que MAX_MSG_LENGTH', () => {
-    expect(() => new Timestamp(new Uint8Array(Op.MAX_MSG_LENGTH + 1))).toThrow(TypeError);
+    expect(() => new Timestamp(new Uint8Array(MAX_MSG_LENGTH + 1))).toThrow(TypeError);
   });
 
   it('a freshly created timestamp has no branches and no attestations', () => {
@@ -115,13 +118,13 @@ describe('Timestamp — constructor', () => {
 
 describe('Timestamp — serialize / deserialize', () => {
   it('an empty timestamp cannot be serialized', () => {
-    expect(() => new Timestamp(MSG32).serialize(new StreamSerializationContext())).toThrow(EmptyTimestampError);
+    expect(() => new Timestamp(MSG32).serializeToBytes()).toThrow(EmptyTimestampError);
   });
 
   it('round-trip: una sola attestation', () => {
     const ts = new Timestamp(MSG32);
     ts.addAttestation(makeBitcoin(123));
-    const back = Timestamp.deserialize(de(new Uint8Array(reserialize(ts))), MSG32);
+    const back = readTimestamp(de(new Uint8Array(reserialize(ts))), MSG32);
     expect(reserialize(back)).toEqual(reserialize(ts));
   });
 
@@ -129,7 +132,7 @@ describe('Timestamp — serialize / deserialize', () => {
     const ts = new Timestamp(MSG32);
     const sub = ts.add(new OpSHA256());
     sub.addAttestation(makePending('https://a.pool.opentimestamps.org'));
-    const back = Timestamp.deserialize(de(new Uint8Array(reserialize(ts))), MSG32);
+    const back = readTimestamp(de(new Uint8Array(reserialize(ts))), MSG32);
     expect(reserialize(back)).toEqual(reserialize(ts));
   });
 
@@ -138,7 +141,7 @@ describe('Timestamp — serialize / deserialize', () => {
     ts.addAttestation(makeBitcoin(1));
     ts.add(new OpReverse()).addAttestation(makeBitcoin(2));
     ts.add(new OpSHA256()).addAttestation(makeBitcoin(3));
-    const back = Timestamp.deserialize(de(new Uint8Array(reserialize(ts))), MSG32);
+    const back = readTimestamp(de(new Uint8Array(reserialize(ts))), MSG32);
     expect(reserialize(back)).toEqual(reserialize(ts));
   });
 
@@ -230,43 +233,14 @@ describe('Timestamp — serialize / deserialize', () => {
     expect(build(args).slice(0, 5)).toEqual([0xff, 0xf0, 0x02, 0x00, 0x00]);
   });
 
-  it('two custom operations sharing a tag are written in a stable order', () => {
-    class OpCustom extends Op {
-      readonly tag = 0x99;
-      readonly tagName = 'custom';
-      readonly #suffix: number;
-      constructor(suffix: number) {
-        super();
-        this.#suffix = suffix;
-      }
-      call(msg: Uint8Array): Uint8Array {
-        return new Uint8Array([...msg, this.#suffix]);
-      }
-      serialize(ctx: StreamSerializationContext): void {
-        ctx.writeByte(this.tag);
-        ctx.writeByte(this.#suffix);
-      }
-      equals(other: Op): boolean {
-        return other instanceof OpCustom && other.#suffix === this.#suffix;
-      }
-    }
-    const build = (order: number[]): number[] => {
-      const ts = new Timestamp(MSG32);
-      for (const suffix of order) ts.add(new OpCustom(suffix)).addAttestation(makeBitcoin(suffix));
-      return reserialize(ts);
-    };
-    expect(build([2, 1])).toEqual(build([1, 2]));
-    expect(build([2, 1])).toEqual([0xff, 0x99, 0x01, ...btcLeaf(1), 0x99, 0x02, ...btcLeaf(2)]);
-  });
-
   it('depth at the limit (255) → OK', () => {
     const bytes = new Uint8Array([...new Array(255).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).not.toThrow();
+    expect(() => readTimestamp(de(bytes), MSG32)).not.toThrow();
   });
 
   it('depth over the limit (256) → TreeTooDeepError, not a size error (S1)', () => {
     const bytes = new Uint8Array([...new Array(256).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
-    const read = () => Timestamp.deserialize(de(bytes), MSG32);
+    const read = () => readTimestamp(de(bytes), MSG32);
     expect(read).toThrow(TreeTooDeepError);
     expect(read).not.toThrow(OversizedDataError);
   });
@@ -275,7 +249,7 @@ describe('Timestamp — serialize / deserialize', () => {
     // append of one byte over a 4096-byte message: the result exceeds the limit.
     let caught: unknown;
     try {
-      Timestamp.deserialize(de([0xf0, 0x01, 0xaa, 0x00]), new Uint8Array(4096));
+      readTimestamp(de([0xf0, 0x01, 0xaa, 0x00]), new Uint8Array(4096));
     } catch (e) {
       caught = e;
     }
@@ -284,31 +258,31 @@ describe('Timestamp — serialize / deserialize', () => {
   });
 
   it('empty stream → TruncatedStreamError (B6)', () => {
-    expect(() => Timestamp.deserialize(de([]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('0xff as the last byte → TruncatedStreamError', () => {
-    expect(() => Timestamp.deserialize(de([0xff]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([0xff]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('0xff 0xff consecutivos → DeserializationError', () => {
-    expect(() => Timestamp.deserialize(de([0xff, 0xff]), MSG32)).toThrow(DeserializationError);
+    expect(() => readTimestamp(de([0xff, 0xff]), MSG32)).toThrow(DeserializationError);
   });
 
   it('attestation truncada → TruncatedStreamError', () => {
-    expect(() => Timestamp.deserialize(de([0x00, 1, 2, 3]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([0x00, 1, 2, 3]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('op binaria truncada (arg incompleto) → TruncatedStreamError', () => {
     // 0xf0 = append; declara 5 bytes de arg pero no llegan
-    expect(() => Timestamp.deserialize(de([0xf0, 0x05]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([0xf0, 0x05]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('operation overflowing during deserialize → DeserializationError', () => {
     // 0xf0 append con arg de 4096 bytes → result 32+4096 > MAX_RESULT_LENGTH
     const arg = new Array(4096).fill(0x00);
     const bytes = new Uint8Array([0xf0, 0x80, 0x20, ...arg]);
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(DeserializationError);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(DeserializationError);
   });
 
   // One branch as it is written alone: `op` followed by a Bitcoin attestation at `height`.
@@ -320,13 +294,13 @@ describe('Timestamp — serialize / deserialize', () => {
 
   it('a node that repeats an operation is rejected instead of keeping only one branch', () => {
     const bytes = [0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 6)];
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(DeserializationError);
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(DeserializationError);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
   });
 
   it('a repeated operation is rejected even when both branches are identical', () => {
     const bytes = [0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 5)];
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
   });
 
   it('two appends with the same argument are the same operation, even with a branch between them', () => {
@@ -337,13 +311,13 @@ describe('Timestamp — serialize / deserialize', () => {
       ...branch(new OpSHA256(), 6),
       ...branch(new OpAppend(new Uint8Array([0xaa])), 7),
     ];
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
   });
 
   it('a repeated operation below the root is rejected too', () => {
     // reverse → { sha256 → btc 5, sha256 → btc 6 }
     const bytes = [0xf2, 0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 6)];
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(/repeated/);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
   });
 
   it('appends with different arguments are different operations and both branches are kept', () => {
@@ -352,13 +326,13 @@ describe('Timestamp — serialize / deserialize', () => {
       ...branch(new OpAppend(new Uint8Array([0xbb])), 5),
       ...branch(new OpAppend(new Uint8Array([0xaa])), 6),
     ];
-    expect(Timestamp.deserialize(de(bytes), MSG32).branches.length).toBe(2);
+    expect(readTimestamp(de(bytes), MSG32).branches.length).toBe(2);
   });
 
   it('the same operation twice in a chain is not a repetition', () => {
     // sha256 → sha256 → btc 5
     const bytes = [0x08, ...branch(new OpSHA256(), 5)];
-    const ts = Timestamp.deserialize(de(bytes), MSG32);
+    const ts = readTimestamp(de(bytes), MSG32);
     expect(ts.allAttestations().map(({ attestation }) => attestation)).toEqual([makeBitcoin(5)]);
   });
 });
@@ -370,7 +344,7 @@ describe('Timestamp — keccak256 branches (A8)', () => {
   const TREE = hexToBytes('6700' + '0588960d73d71901' + '0105');
 
   it('reads a keccak256 branch and hashes the message with it', () => {
-    const ts = Timestamp.deserialize(de(TREE), new Uint8Array([0xcc]));
+    const ts = readTimestamp(de(TREE), new Uint8Array([0xcc]));
     const [leaf] = ts.allAttestations();
     expect(Array.from(leaf!.msg)).toEqual(
       Array.from(hexToBytes('eead6dbfc7340a56caedc044696a168870549a6a7f6f56961e84a54bd9970b8a')),
@@ -378,7 +352,7 @@ describe('Timestamp — keccak256 branches (A8)', () => {
   });
 
   it('writes a keccak256 branch back with the same bytes', () => {
-    const ts = Timestamp.deserialize(de(TREE), new Uint8Array([0xcc]));
+    const ts = readTimestamp(de(TREE), new Uint8Array([0xcc]));
     expect(reserialize(ts)).toEqual(Array.from(TREE));
   });
 });
@@ -395,9 +369,9 @@ describe('Timestamp — padded varuints are read like the reference does (A6)', 
     ['pending URI length', `00${PENDING}0d8b00${URI}`, `00${PENDING}0c0b${URI}`],
   ])('a padded %s gives the same tree and is rewritten in minimal form', (_field, padded, minimal) => {
     const ctx = de(hexToBytes(padded));
-    const ts = Timestamp.deserialize(ctx, MSG32);
+    const ts = readTimestamp(ctx, MSG32);
     ctx.assertEof();
-    expect(ts.equals(Timestamp.deserialize(de(hexToBytes(minimal)), MSG32))).toBe(true);
+    expect(ts.equals(readTimestamp(de(hexToBytes(minimal)), MSG32))).toBe(true);
     expect(bytesToHex(new Uint8Array(reserialize(ts)))).toBe(minimal);
   });
 });
@@ -439,7 +413,7 @@ describe('Timestamp — a node holds each attestation once (A3)', () => {
 
   it('a node written with the same attestation twice is read as one and written back once', () => {
     const ctx = de(TWICE);
-    const ts = Timestamp.deserialize(ctx, MSG32);
+    const ts = readTimestamp(ctx, MSG32);
     ctx.assertEof();
     expect(ts.attestations).toEqual([makeBitcoin(5)]);
     expect(reserialize(ts)).toEqual(ONCE);
@@ -448,7 +422,7 @@ describe('Timestamp — a node holds each attestation once (A3)', () => {
   it('the same node is equal and writes the same bytes whether it was added, read or merged', () => {
     const added = new Timestamp(MSG32);
     added.addAttestation(makeBitcoin(5));
-    const read = Timestamp.deserialize(de(TWICE), MSG32);
+    const read = readTimestamp(de(TWICE), MSG32);
     const merged = new Timestamp(MSG32);
     merged.merge(read);
     merged.merge(added);
@@ -466,7 +440,7 @@ describe('Timestamp — a node holds each attestation once (A3)', () => {
       return [0x00, ...Array.from(sc.getOutput())];
     };
     const bytes = [0xff, ...att(makeBitcoin(5)), 0xff, ...att(makeBitcoin(6)), ...att(makeBitcoin(5))];
-    expect(Timestamp.deserialize(de(bytes), MSG32).attestations).toEqual([makeBitcoin(5), makeBitcoin(6)]);
+    expect(readTimestamp(de(bytes), MSG32).attestations).toEqual([makeBitcoin(5), makeBitcoin(6)]);
   });
 
   it('attestations that differ in chain, height, uri, tag or payload are all kept', () => {
@@ -507,7 +481,7 @@ describe('Timestamp — a node holds each attestation once (A3)', () => {
     ts.addAttestation(makeBitcoin(5));
     ts.add(new OpSHA256()).addAttestation(makeBitcoin(5));
     expect(ts.allAttestations().length).toBe(2);
-    expect(Timestamp.deserialize(de(reserialize(ts)), MSG32).allAttestations().length).toBe(2);
+    expect(readTimestamp(de(reserialize(ts)), MSG32).allAttestations().length).toBe(2);
   });
 
   it('nodes holding different attestations are not equal', () => {
@@ -615,8 +589,8 @@ describe('Timestamp — recorridos', () => {
     lower.merge(answer);
 
     const sc = new StreamSerializationContext();
-    root.serialize(sc);
-    const reread = Timestamp.deserialize(new StreamDeserializationContext(sc.getOutput()), MSG32);
+    writeTimestamp(sc, root);
+    const reread = readTimestamp(new StreamDeserializationContext(sc.getOutput()), MSG32);
     const rereadLower = reread.branches[0]!.stamp;
     expect(reread.attestations.map((a) => a.kind)).toEqual(['pending']);
     expect(rereadLower.attestations.map((a) => a.kind)).toEqual(['pending']);
@@ -780,7 +754,7 @@ describe('Timestamp — checking a Bitcoin attestation is left to the caller', (
 describe('a timestamp owns its state', () => {
   const written = (ts: Timestamp) => {
     const ctx = new StreamSerializationContext();
-    ts.serialize(ctx);
+    writeTimestamp(ctx, ts);
     return bytesToHex(ctx.getOutput());
   };
   const digest32 = () => new Uint8Array(32).fill(7);
@@ -865,7 +839,7 @@ describe('a timestamp owns its state', () => {
     const att = makePending('https://a.example');
     ts.addAttestation(att);
     att.uriBytes[0] = 0x20;
-    const reread = Timestamp.deserialize(de(hexToBytes(written(ts))), digest32());
+    const reread = readTimestamp(de(hexToBytes(written(ts))), digest32());
     expect(reread.attestations[0]).toMatchObject({ kind: 'pending', uri: 'https://a.example' });
   });
 
@@ -880,7 +854,7 @@ describe('a timestamp owns its state', () => {
   it('the attestations it hands out cannot be edited', () => {
     const ts = new Timestamp(digest32());
     ts.addAttestation(makeBitcoin(5));
-    const stored = Timestamp.deserialize(de(hexToBytes(written(ts))), digest32());
+    const stored = readTimestamp(de(hexToBytes(written(ts))), digest32());
     for (const node of [ts, stored]) {
       for (const handed of [
         node.attestations[0]!,
@@ -933,7 +907,7 @@ describe('a timestamp owns its state', () => {
     ts.add(op).addAttestation(makeBitcoin(1));
     op.arg[0] = 0xbb;
     ts.add(new OpAppend(new Uint8Array([0xbb]))).addAttestation(makeBitcoin(2));
-    const reread = Timestamp.deserialize(de(hexToBytes(written(ts))), digest32());
+    const reread = readTimestamp(de(hexToBytes(written(ts))), digest32());
     expect(reread.branches.map((b) => bytesToHex((b.op as OpAppend).arg))).toEqual(['aa', 'bb']);
   });
 
@@ -970,36 +944,5 @@ describe('a timestamp owns its state', () => {
     op.arg[0] = 0xbb;
     att.height = 9;
     expect(written(target)).toBe('f001aa000588960d73d719010105');
-  });
-
-  it('an operation written by someone else cannot edit the message through call()', () => {
-    class Scribbler extends Op {
-      readonly tag = 0x99;
-      readonly tagName = 'scribbler';
-      override call(msg: Uint8Array): Uint8Array {
-        msg[0] = 0xff;
-        return new Uint8Array([1]);
-      }
-      override serialize(ctx: StreamSerializationContext): void {
-        ctx.writeByte(this.tag);
-      }
-      override equals(other: Op): boolean {
-        return other instanceof Scribbler;
-      }
-    }
-    const ts = new Timestamp(digest32());
-    ts.add(new Scribbler());
-    expect(bytesToHex(ts.getDigest())).toBe('07'.repeat(32));
-  });
-
-  it('the message limit does not follow a reassigned Op.MAX_MSG_LENGTH', () => {
-    const holder = Op as unknown as { MAX_MSG_LENGTH: number };
-    const original = holder.MAX_MSG_LENGTH;
-    try {
-      holder.MAX_MSG_LENGTH = 5;
-      expect(new Timestamp(digest32()).msg.length).toBe(32);
-    } finally {
-      holder.MAX_MSG_LENGTH = original;
-    }
   });
 });

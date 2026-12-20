@@ -50,7 +50,6 @@ const CLASSES = [
   ['UndersizedDataError', 'OTS_DATA_TOO_SHORT', 'DeserializationError'],
   ['TreeTooDeepError', 'OTS_TREE_TOO_DEEP', 'DeserializationError'],
   ['VaruintOverflowError', 'OTS_VARUINT_OVERFLOW', 'DeserializationError'],
-  ['NonCanonicalVaruintError', 'OTS_NON_CANONICAL_VARUINT', 'DeserializationError'],
   ['TrailingGarbageError', 'OTS_TRAILING_GARBAGE', 'DeserializationError'],
   ['UnknownOperationError', 'OTS_UNKNOWN_OPERATION', 'DeserializationError'],
   ['InvalidUriError', 'OTS_INVALID_URI', 'DeserializationError'],
@@ -61,6 +60,7 @@ const CLASSES = [
   ['VerificationError', 'OTS_VERIFICATION_FAILED', 'OtsError'],
   ['EmptyTimestampError', 'OTS_EMPTY_TIMESTAMP', 'OtsError'],
   ['MergeError', 'OTS_MERGE_FAILED', 'OtsError'],
+  ['TimestampTooDeepError', 'OTS_TREE_TOO_DEEP', 'OtsError'],
   ['TimestampCycleError', 'OTS_TIMESTAMP_CYCLE', 'OtsError'],
   ['EmptyMerkleTreeError', 'OTS_EMPTY_MERKLE_TREE', 'OtsError'],
   ['WeakHashError', 'OTS_WEAK_HASH', 'OtsError'],
@@ -85,8 +85,10 @@ describe('every error of the library carries a stable code', () => {
     expect(new (classOf(name))('boom', { cause }).cause).toBe(cause);
   });
 
-  it('no two classes share a code', () => {
-    expect(new Set(CLASSES.map(([, code]) => code)).size).toBe(CLASSES.length);
+  it('no two classes share a code, except a tree too deep: malformed data when read, not when written', () => {
+    const shared = CLASSES.filter(([, code]) => code === 'OTS_TREE_TOO_DEEP').map(([name]) => name);
+    expect(shared).toEqual(['TreeTooDeepError', 'TimestampTooDeepError']);
+    expect(new Set(CLASSES.map(([, code]) => code)).size).toBe(CLASSES.length - 1);
   });
 
   it('the table covers every exported error class', () => {

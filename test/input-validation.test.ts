@@ -12,13 +12,13 @@ import {
   makeLitecoin,
   makePending,
   makeUnknown,
-  serializeAttestation,
+  writeAttestation,
+  parseAttestation,
   verifyAgainstBlockheader,
   verifyAgainstRawHeader,
-  verifyBitcoinAttestation,
 } from '../src/notary.js';
 import { OpAppend, OpHexlify, OpKECCAK256, OpPrepend, OpReverse, OpRIPEMD160, OpSHA1, OpSHA256 } from '../src/ops.js';
-import { Timestamp } from '../src/timestamp.js';
+import { Timestamp, readTimestamp, writeTimestamp } from '../src/timestamp.js';
 import { textToBytes } from '../src/utils.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -138,6 +138,10 @@ const ACCEPTED: ReadonlyArray<readonly [string, Attestation]> = [
   ['unknown with a payload of 8192 bytes', { kind: 'unknown', tag: OTHER, payload: new Uint8Array(8192) }],
 ];
 
+/** The door a hand-written attestation goes through before it is written. */
+const serializeAttestation = (ctx: StreamSerializationContext, att: Attestation): void =>
+  writeAttestation(ctx, parseAttestation(att));
+
 describe('an attestation written by hand', () => {
   it.each(REJECTED)('addAttestation refuses %s and leaves the node as it was', (_rule, att, errorClass, code) => {
     const ts = new Timestamp(D32);
@@ -191,8 +195,8 @@ describe('the argument of append and prepend is 1 to 4096 bytes, what the reader
       const ts = new Timestamp(new Uint8Array(0));
       ts.add(new OpClass(new Uint8Array(length))).addAttestation(makeBitcoin(1));
       const ctx = new StreamSerializationContext();
-      ts.serialize(ctx);
-      const reread = Timestamp.deserialize(new StreamDeserializationContext(ctx.getOutput()), new Uint8Array(0));
+      writeTimestamp(ctx, ts);
+      const reread = readTimestamp(new StreamDeserializationContext(ctx.getOutput()), new Uint8Array(0));
       expect(reread.equals(ts)).toBe(true);
     }
   });
@@ -210,7 +214,7 @@ describe('a file hashed with SHA-1 or RIPEMD-160 is only built with the explicit
   > = [
     ['fromHash', (op, options) => DetachedTimestampFile.fromHash(op, D20, bad(options))],
     ['the constructor', (op, options) => new DetachedTimestampFile(op, new Timestamp(D20), bad(options))],
-    ['fromBytesWithHashOp', (op, options) => DetachedTimestampFile.fromBytesWithHashOp(op, D20, bad(options))],
+    ['fromBytes', (op, options) => DetachedTimestampFile.fromBytes(op, D20, bad(options))],
   ];
 
   describe.each(weak)('%s', (name, makeOp) => {
@@ -285,11 +289,6 @@ describe('a value of the wrong type is an error with a code, never a result', ()
       () => verifyAgainstBlockheader(bad(Array(32).fill(0)), block),
     ],
     ['a block that is null', () => verifyAgainstBlockheader(new Uint8Array(32), bad(null))],
-    ['an attestation that is null', () => verifyBitcoinAttestation(new Uint8Array(32), bad(null), header, 1)],
-    [
-      'an attestation that is not a bitcoin one',
-      () => verifyBitcoinAttestation(new Uint8Array(32), bad(makeLitecoin(1)), header, 1),
-    ],
   ];
 
   it.each(NOT_VERIFIED)('%s does not verify', (_rule, call) => {

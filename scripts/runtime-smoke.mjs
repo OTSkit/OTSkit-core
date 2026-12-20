@@ -43,7 +43,7 @@ for (const [made, used, direction] of [
 
   assert.throws(
     () => made.makeMerkleTree([]),
-    (error) => error instanceof used.EmptyMerkleTreeError && error instanceof used.OtsError,
+    (error) => error instanceof used.OtsError && error.code === 'OTS_EMPTY_MERKLE_TREE',
     `${direction}: an error is an instance of the other side's classes`,
   );
 }
@@ -60,6 +60,9 @@ for (const [format, core] of [
     keccakOfEmpty,
     `${format}: keccak256`,
   );
-  assert.equal(core.randBytes(8).length, 8, `${format}: secure random bytes`);
+}
+// The package has one door. A file inside it is not reachable by name.
+for (const inside of ['@otskit/core/context', '@otskit/core/dist/index.js']) {
+  await assert.rejects(import(inside), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' }, `${inside} is not importable`);
 }
 console.log(`Built package is one copy through import and require() on ${process.version}`);

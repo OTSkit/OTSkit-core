@@ -203,7 +203,7 @@ export function parseAttestation(att: Attestation): Attestation {
   return copyAttestation(att);
 }
 
-/** Deserializes an attestation: `tag[8] + varbytes(payload)`, payload parsed in an isolated sub-context. */
+/** Internal (not exported by the package). Deserializes an attestation: `tag[8] + varbytes(payload)`, payload parsed in an isolated sub-context. */
 export function deserializeAttestation(ctx: StreamDeserializationContext): Attestation {
   // `new Uint8Array(view)` and not `.slice()`: on a Node Buffer, slice() is a view of the input.
   const tag = new Uint8Array(ctx.read(TAG_SIZE));
@@ -255,13 +255,8 @@ export function writeAttestation(ctx: StreamSerializationContext, att: Attestati
   ctx.writeVarbytes(payloadCtx.getOutput());
 }
 
-/** Serializes an attestation: `tag[8] + varbytes(payload)`. One the reader would refuse is not written. */
-export function serializeAttestation(ctx: StreamSerializationContext, att: Attestation): void {
-  writeAttestation(ctx, parseAttestation(att));
-}
-
 /**
- * Total order of attestations: first by tag bytes; on equal tags, by content.
+ * Internal (not exported by the package). Total order of attestations: first by tag bytes; on equal tags, by content.
  * An equal tag implies the same `kind` (known tags are reserved, so an `unknown`
  * never matches a known tag), which makes the per-kind accesses safe.
  */
@@ -278,22 +273,6 @@ export function compareAttestations(a: Attestation, b: Attestation): number {
       return a.height - (b as BitcoinAttestation | LitecoinAttestation).height;
     case 'unknown':
       return compareBytes(a.payload, (b as UnknownAttestation).payload);
-  }
-}
-
-/** Structural equality: same `kind`, same tag and same content. */
-export function attestationsEqual(a: Attestation, b: Attestation): boolean {
-  if (a.kind !== b.kind || !bytesEqual(a.tag, b.tag)) {
-    return false;
-  }
-  switch (a.kind) {
-    case 'pending':
-      return bytesEqual(a.uriBytes, (b as PendingAttestation).uriBytes);
-    case 'bitcoin':
-    case 'litecoin':
-      return a.height === (b as BitcoinAttestation | LitecoinAttestation).height;
-    case 'unknown':
-      return bytesEqual(a.payload, (b as UnknownAttestation).payload);
   }
 }
 
@@ -349,28 +328,6 @@ export function verifyAgainstRawHeader(digest: Uint8Array, rawHeader: Uint8Array
     throw new VerificationError('block time is zero');
   }
   return time;
-}
-
-/**
- * Verifies a digest against a raw block header, additionally requiring the header
- * height to match the attestation's. Prevents the backdating attack where verification
- * runs against a different block than the one the attestation declares.
- */
-export function verifyBitcoinAttestation(
-  digest: Uint8Array,
-  attestation: BitcoinAttestation,
-  rawHeader: Uint8Array,
-  headerHeight: number,
-): number {
-  if (attestation?.kind !== 'bitcoin') {
-    throw new VerificationError('expected a bitcoin attestation');
-  }
-  if (headerHeight !== attestation.height) {
-    throw new VerificationError(
-      `header height ${headerHeight} does not match attestation height ${attestation.height}`,
-    );
-  }
-  return verifyAgainstRawHeader(digest, rawHeader);
 }
 
 /**

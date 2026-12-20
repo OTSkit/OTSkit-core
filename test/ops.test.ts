@@ -11,6 +11,10 @@ import {
   OpSHA256,
   CryptOp,
   buildTagTable,
+  hashFile,
+  readOp,
+  writeOp,
+  MAX_MSG_LENGTH,
 } from '../src/ops.js';
 import { OpKECCAK256 } from '../src/index.js';
 import {
@@ -24,9 +28,11 @@ import {
 import { StreamSerializationContext, StreamDeserializationContext } from '../src/context.js';
 import { bytesToHex } from '../src/utils.js';
 
-const out = (op: { serialize(c: StreamSerializationContext): void }) => {
+const readFirstOp = (ctx: StreamDeserializationContext): Op => readOp(ctx, ctx.readByte());
+
+const out = (op: Op) => {
   const c = new StreamSerializationContext();
-  op.serialize(c);
+  writeOp(c, op);
   return Array.from(c.getOutput());
 };
 
@@ -175,7 +181,7 @@ describe('OpKECCAK256 (A8)', () => {
     expect(out(new OpKECCAK256())).toEqual([0x67]);
   });
   it('is read back from the byte 0x67', () => {
-    expect(Op.deserialize(new StreamDeserializationContext(new Uint8Array([0x67])))).toBeInstanceOf(OpKECCAK256);
+    expect(readFirstOp(new StreamDeserializationContext(new Uint8Array([0x67])))).toBeInstanceOf(OpKECCAK256);
   });
   it('equals another keccak256 and no other operation', () => {
     expect(new OpKECCAK256().equals(new OpKECCAK256())).toBe(true);
@@ -189,36 +195,36 @@ describe('OpKECCAK256 (A8)', () => {
 
 const de = (b: number[]) => new StreamDeserializationContext(new Uint8Array(b));
 
-describe('Op.deserialize', () => {
+describe('reading an operation', () => {
   it('tag unario conocido → instancia correcta', () => {
-    expect(Op.deserialize(de([0xf2]))).toBeInstanceOf(OpReverse);
+    expect(readFirstOp(de([0xf2]))).toBeInstanceOf(OpReverse);
   });
   it('tag binario conocido → lee el arg', () => {
-    const op = Op.deserialize(de([0xf0, 0x02, 0xde, 0xad]));
+    const op = readFirstOp(de([0xf0, 0x02, 0xde, 0xad]));
     expect(op).toBeInstanceOf(OpAppend);
     expect(Array.from((op as OpAppend).arg)).toEqual([0xde, 0xad]);
   });
   it('tag cripto conocido', () => {
-    expect(Op.deserialize(de([0x08]))).toBeInstanceOf(OpSHA256);
+    expect(readFirstOp(de([0x08]))).toBeInstanceOf(OpSHA256);
   });
   it('tag desconocido → UnknownOperationError', () => {
-    expect(() => Op.deserialize(de([0x99]))).toThrow(UnknownOperationError);
+    expect(() => readFirstOp(de([0x99]))).toThrow(UnknownOperationError);
   });
   it('binario con arg de longitud 0 → error', () => {
-    expect(() => Op.deserialize(de([0xf0, 0x00]))).toThrow(UndersizedDataError);
+    expect(() => readFirstOp(de([0xf0, 0x00]))).toThrow(UndersizedDataError);
   });
   it('binario con arg que excede 4096 → error', () => {
     // varuint 4097 = [0x81, 0x20]
-    expect(() => Op.deserialize(de([0xf0, 0x81, 0x20]))).toThrow(OversizedDataError);
+    expect(() => readFirstOp(de([0xf0, 0x81, 0x20]))).toThrow(OversizedDataError);
   });
   it('stream truncado → error', () => {
-    expect(() => Op.deserialize(de([]))).toThrow(TruncatedStreamError);
+    expect(() => readFirstOp(de([]))).toThrow(TruncatedStreamError);
   });
   it('roundtrip serialize→deserialize (append)', () => {
     const original = new OpAppend(new Uint8Array([1, 2, 3]));
     const c = new StreamSerializationContext();
-    original.serialize(c);
-    const back = Op.deserialize(new StreamDeserializationContext(c.getOutput()));
+    writeOp(c, original);
+    const back = readFirstOp(new StreamDeserializationContext(c.getOutput()));
     expect(original.equals(back)).toBe(true);
   });
 });
@@ -233,36 +239,36 @@ it('buildTagTable rechaza tags duplicados', () => {
   ).toThrow(/duplicate/);
 });
 
-describe('Op.deserializeFromTag', () => {
+describe('reading an operation whose tag is already taken', () => {
   it('dispatches with an already-read tag (binary)', () => {
     // 0xf0 = append; el ctx solo contiene el varbytes del arg: [0x02, 0xde, 0xad]
     const ctx = new StreamDeserializationContext(new Uint8Array([0x02, 0xde, 0xad]));
-    const op = Op.deserializeFromTag(ctx, 0xf0);
+    const op = readOp(ctx, 0xf0);
     expect(op).toBeInstanceOf(OpAppend);
     expect(Array.from((op as OpAppend).arg)).toEqual([0xde, 0xad]);
   });
 
   it('tag desconocido lanza UnknownOperationError', () => {
     const ctx = new StreamDeserializationContext(new Uint8Array(0));
-    expect(() => Op.deserializeFromTag(ctx, 0x99)).toThrow(UnknownOperationError);
+    expect(() => readOp(ctx, 0x99)).toThrow(UnknownOperationError);
   });
 });
 
 describe('CryptOp.hashFile', () => {
   it('hashes content larger than MAX_MSG_LENGTH (call does reject it)', () => {
-    const big = new Uint8Array(Op.MAX_MSG_LENGTH + 1000).fill(0x41);
+    const big = new Uint8Array(MAX_MSG_LENGTH + 1000).fill(0x41);
     expect(() => new OpSHA256().call(big)).toThrow(MessageTooLongError);
-    expect(new OpSHA256().hashFile(big).length).toBe(32);
+    expect(hashFile(new OpSHA256(), big).length).toBe(32);
   });
 
   it('hashFile matches call for small messages', () => {
     const m = new Uint8Array([1, 2, 3]);
-    expect(bytesToHex(new OpSHA256().hashFile(m))).toEqual(bytesToHex(new OpSHA256().call(m)));
+    expect(bytesToHex(hashFile(new OpSHA256(), m))).toEqual(bytesToHex(new OpSHA256().call(m)));
   });
 
   it('rechaza entrada que no es Uint8Array', () => {
     // @ts-expect-error deliberately invalid input
-    expect(() => new OpSHA256().hashFile([1, 2, 3])).toThrow(TypeError);
+    expect(() => hashFile(new OpSHA256(), [1, 2, 3])).toThrow(TypeError);
   });
 });
 
@@ -363,21 +369,4 @@ describe('an operation cannot be changed after it is built', () => {
       expect(op.tag).toBe(tag);
     });
   }
-
-  it('an operation written by someone else can still declare its own fields', () => {
-    class Custom extends Op {
-      readonly tag = 0x99;
-      readonly tagName = 'custom';
-      override call(msg: Uint8Array): Uint8Array {
-        return msg;
-      }
-      override serialize(ctx: StreamSerializationContext): void {
-        ctx.writeByte(this.tag);
-      }
-      override equals(): boolean {
-        return false;
-      }
-    }
-    expect(out(new Custom())).toEqual([0x99]);
-  });
 });

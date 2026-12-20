@@ -16,58 +16,38 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
   return out;
 }
 
+function checkMsg(msg: Uint8Array, maxLength = MAX_MSG_LENGTH): void {
+  if (!(msg instanceof Uint8Array)) {
+    throw coded(new TypeError('an operation applies to a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+  }
+  if (msg.length > maxLength) {
+    throw new MessageTooLongError(`message length ${msg.length} exceeds ${maxLength}`);
+  }
+}
+
+function checkResult(result: Uint8Array): Uint8Array {
+  if (result.length > MAX_RESULT_LENGTH) {
+    throw new ResultTooLongError(`result length ${result.length} exceeds ${MAX_RESULT_LENGTH}`);
+  }
+  return result;
+}
+
 /**
  * Operation: one step of the proof tree. Takes a message and produces a result.
- * The built-in operations are frozen values. A subclass written elsewhere must not
- * change after it is added to a tree: the tree keys its branches by the serialized op.
+ * The package exports this class as a type only: the operations are the eight the
+ * format defines, all frozen values. A tree refuses any other object.
  */
 export abstract class Op {
-  static readonly MAX_RESULT_LENGTH = MAX_RESULT_LENGTH;
-  static readonly MAX_MSG_LENGTH = MAX_MSG_LENGTH;
+  /** Makes the type nominal: an object that merely has these members is not an `Op` for the compiler. */
+  declare private readonly nominal: void;
 
   abstract readonly tag: number;
   abstract readonly tagName: string;
 
   /** Applies the operation. Throws when the message or the result exceed the limits. */
   abstract call(msg: Uint8Array): Uint8Array;
-  /** Writes the operation in the OTS binary format. */
-  abstract serialize(ctx: StreamSerializationContext): void;
   /** Structural equality with another operation. */
   abstract equals(other: Op): boolean;
-
-  /** Deserializes an operation by reading its tag and dispatching to the right factory. */
-  static deserialize(ctx: StreamDeserializationContext): Op {
-    return Op.deserializeFromTag(ctx, ctx.readByte());
-  }
-
-  /** Same as `deserialize`, but with the tag already read from the stream (used by the Timestamp tree). */
-  static deserializeFromTag(ctx: StreamDeserializationContext, tag: number): Op {
-    const factory = OP_BY_TAG.get(tag);
-    if (factory === undefined) {
-      throw new UnknownOperationError(`unknown operation tag 0x${tag.toString(16).padStart(2, '0')}`);
-    }
-    return factory(ctx);
-  }
-
-  protected get maxMsgLength(): number {
-    return MAX_MSG_LENGTH;
-  }
-
-  protected checkMsg(msg: Uint8Array): void {
-    if (!(msg instanceof Uint8Array)) {
-      throw coded(new TypeError('an operation applies to a Uint8Array'), 'OTS_INVALID_ARGUMENT');
-    }
-    if (msg.length > this.maxMsgLength) {
-      throw new MessageTooLongError(`message length ${msg.length} exceeds ${this.maxMsgLength}`);
-    }
-  }
-
-  protected checkResult(result: Uint8Array): Uint8Array {
-    if (result.length > MAX_RESULT_LENGTH) {
-      throw new ResultTooLongError(`result length ${result.length} exceeds ${MAX_RESULT_LENGTH}`);
-    }
-    return result;
-  }
 }
 
 /** Operaciones con un argumento (append/prepend). */
@@ -95,11 +75,6 @@ export abstract class OpBinary extends Op {
   get arg(): Uint8Array {
     return new Uint8Array(this.#arg);
   }
-
-  override serialize(ctx: StreamSerializationContext): void {
-    ctx.writeByte(this.tag);
-    ctx.writeVarbytes(this.#arg);
-  }
 }
 
 /** Concatena un sufijo (arg) al mensaje. */
@@ -114,8 +89,8 @@ export class OpAppend extends OpBinary {
   }
 
   override call(msg: Uint8Array): Uint8Array {
-    this.checkMsg(msg);
-    return this.checkResult(concatBytes(msg, this.arg));
+    checkMsg(msg);
+    return checkResult(concatBytes(msg, this.arg));
   }
 
   override equals(other: Op): boolean {
@@ -135,8 +110,8 @@ export class OpPrepend extends OpBinary {
   }
 
   override call(msg: Uint8Array): Uint8Array {
-    this.checkMsg(msg);
-    return this.checkResult(concatBytes(this.arg, msg));
+    checkMsg(msg);
+    return checkResult(concatBytes(this.arg, msg));
   }
 
   override equals(other: Op): boolean {
@@ -145,11 +120,7 @@ export class OpPrepend extends OpBinary {
 }
 
 /** Operaciones sin argumento. */
-export abstract class OpUnary extends Op {
-  override serialize(ctx: StreamSerializationContext): void {
-    ctx.writeByte(this.tag);
-  }
-}
+export abstract class OpUnary extends Op {}
 
 /** Invierte el orden de los bytes del mensaje. */
 export class OpReverse extends OpUnary {
@@ -163,10 +134,10 @@ export class OpReverse extends OpUnary {
   }
 
   override call(msg: Uint8Array): Uint8Array {
-    this.checkMsg(msg);
+    checkMsg(msg);
     const r = new Uint8Array(msg.length);
     for (let i = 0; i < msg.length; i++) r[i] = msg[msg.length - 1 - i]!;
-    return this.checkResult(r);
+    return checkResult(r);
   }
 
   override equals(other: Op): boolean {
@@ -185,14 +156,10 @@ export class OpHexlify extends OpUnary {
     Object.freeze(this);
   }
 
-  // The result is twice the size of the message; the message limit is half.
-  protected override get maxMsgLength(): number {
-    return MAX_RESULT_LENGTH / 2;
-  }
-
   override call(msg: Uint8Array): Uint8Array {
-    this.checkMsg(msg);
-    return this.checkResult(textToBytes(bytesToHex(msg)));
+    // The result is twice the size of the message; the message limit is half.
+    checkMsg(msg, MAX_RESULT_LENGTH / 2);
+    return checkResult(textToBytes(bytesToHex(msg)));
   }
 
   override equals(other: Op): boolean {
@@ -203,26 +170,6 @@ export class OpHexlify extends OpUnary {
 /** Cryptographic operation: fixed-size output, always <= MAX_RESULT_LENGTH. */
 export abstract class CryptOp extends OpUnary {
   abstract readonly digestLength: number;
-  protected abstract hash(msg: Uint8Array): Uint8Array;
-
-  override call(msg: Uint8Array): Uint8Array {
-    this.checkMsg(msg);
-    return this.hash(msg);
-  }
-
-  /**
-   * Hashes the FULL content of a file (arbitrary length) with this operation's
-   * algorithm. Unlike `call`, it does NOT apply the `MAX_MSG_LENGTH` limit:
-   * `call` transforms digests inside the proof tree (≤ 4096 bytes), whereas
-   * `hashFile` receives the entire content of the file being sealed, which can be
-   * any size. Used by `DetachedTimestampFile.fromBytes`.
-   */
-  hashFile(data: Uint8Array): Uint8Array {
-    if (!(data instanceof Uint8Array)) {
-      throw coded(new TypeError('hashFile expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
-    }
-    return this.hash(data);
-  }
 }
 
 export class OpSHA1 extends CryptOp {
@@ -235,7 +182,8 @@ export class OpSHA1 extends CryptOp {
     super();
     Object.freeze(this);
   }
-  protected override hash(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array {
+    checkMsg(msg);
     return sha1(msg);
   }
   override equals(other: Op): boolean {
@@ -253,7 +201,8 @@ export class OpRIPEMD160 extends CryptOp {
     super();
     Object.freeze(this);
   }
-  protected override hash(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array {
+    checkMsg(msg);
     return ripemd160(msg);
   }
   override equals(other: Op): boolean {
@@ -271,7 +220,8 @@ export class OpSHA256 extends CryptOp {
     super();
     Object.freeze(this);
   }
-  protected override hash(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array {
+    checkMsg(msg);
     return sha256(msg);
   }
   override equals(other: Op): boolean {
@@ -294,13 +244,39 @@ export class OpKECCAK256 extends OpUnary {
   }
 
   override call(msg: Uint8Array): Uint8Array {
-    this.checkMsg(msg);
+    checkMsg(msg);
     return keccak256(msg);
   }
 
   override equals(other: Op): boolean {
     return other instanceof OpKECCAK256;
   }
+}
+
+/** The three operations a `.ots` file may name as the hash of the file it stamps. */
+export type FileHashOp = OpSHA1 | OpRIPEMD160 | OpSHA256;
+
+const FILE_HASHES = new Map<object, (data: Uint8Array) => Uint8Array>([
+  [OpSHA1.prototype, sha1],
+  [OpRIPEMD160.prototype, ripemd160],
+  [OpSHA256.prototype, sha256],
+]);
+
+/** True for one of the three file hash operations themselves (not an object that inherits from one). */
+export function isFileHashOp(op: unknown): op is FileHashOp {
+  return typeof op === 'object' && op !== null && FILE_HASHES.has(Object.getPrototypeOf(op) as object);
+}
+
+/**
+ * Hashes the FULL content of a file (any length) with the algorithm of `op`. `call` is for
+ * digests inside the proof tree and stops at `MAX_MSG_LENGTH`; this does not.
+ * @internal
+ */
+export function hashFile(op: FileHashOp, data: Uint8Array): Uint8Array {
+  if (!(data instanceof Uint8Array)) {
+    throw coded(new TypeError('the file content must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+  }
+  return FILE_HASHES.get(Object.getPrototypeOf(op) as object)!(data);
 }
 
 type OpFactory = (ctx: StreamDeserializationContext) => Op;
@@ -336,3 +312,41 @@ const OP_BY_TAG: ReadonlyMap<number, OpFactory> = buildTagTable([
   [OpSHA256.TAG, unary(OpSHA256)],
   [OpKECCAK256.TAG, unary(OpKECCAK256)],
 ]);
+
+const BUILT_IN = new Set<object>(
+  [OpAppend, OpPrepend, OpReverse, OpHexlify, OpSHA1, OpRIPEMD160, OpSHA256, OpKECCAK256].map(
+    (ctor) => ctor.prototype as object,
+  ),
+);
+
+/**
+ * True for one of the eight operations of the format. An object of any other class, also one
+ * that inherits from these, is not: the reader could not read it back.
+ * @internal
+ */
+export function isBuiltInOp(op: unknown): op is Op {
+  return typeof op === 'object' && op !== null && BUILT_IN.has(Object.getPrototypeOf(op) as object);
+}
+
+/**
+ * Reads an operation whose tag was already taken from the stream.
+ * @internal
+ */
+export function readOp(ctx: StreamDeserializationContext, tag: number): Op {
+  const factory = OP_BY_TAG.get(tag);
+  if (factory === undefined) {
+    throw new UnknownOperationError(`unknown operation tag 0x${tag.toString(16).padStart(2, '0')}`);
+  }
+  return factory(ctx);
+}
+
+/**
+ * Writes an operation: its tag and, for append/prepend, the argument.
+ * @internal
+ */
+export function writeOp(ctx: StreamSerializationContext, op: Op): void {
+  ctx.writeByte(op.tag);
+  if (op instanceof OpBinary) {
+    ctx.writeVarbytes(op.arg);
+  }
+}
