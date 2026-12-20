@@ -29,6 +29,24 @@ const CASES: ReadonlyArray<readonly [string, () => unknown, ErrorConstructor, st
     RangeError,
     'OTS_OUT_OF_RANGE',
   ],
+  [
+    'reading a number of bytes that is not a number',
+    () => new StreamDeserializationContext(D32).read(bad('2')),
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
+  [
+    'reading a block with a minimum above its maximum',
+    () => new StreamDeserializationContext(D32).readVarbytes(2, 5),
+    RangeError,
+    'OTS_OUT_OF_RANGE',
+  ],
+  [
+    'checking a magic that is not bytes',
+    () => new StreamDeserializationContext(D32).assertMagic(bad([0])),
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
   ['writing a byte over 255', () => new StreamSerializationContext().writeByte(256), RangeError, 'OTS_OUT_OF_RANGE'],
   [
     'writing a negative varuint',

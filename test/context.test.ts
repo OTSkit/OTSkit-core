@@ -246,3 +246,145 @@ describe('coverage edge cases', () => {
     expect(read).not.toThrow(OversizedDataError);
   });
 });
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const bad = (value: unknown): any => value;
+const NOT_A_NUMBER: ReadonlyArray<readonly [string, unknown]> = [
+  ['undefined', undefined],
+  ['null', null],
+  ['a numeric string', '2'],
+  ['true', true],
+  ['a bigint', 2n],
+  ['an array', [2]],
+  ['an object', {}],
+  ['a symbol', Symbol('2')],
+];
+const NOT_A_LENGTH: ReadonlyArray<readonly [string, number]> = [
+  ['NaN', NaN],
+  ['a fraction', 1.5],
+  ['a negative', -1],
+  ['Infinity', Infinity],
+  ['-Infinity', -Infinity],
+  ['2**53', 2 ** 53],
+];
+const EIGHT = () => new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+
+/** Runs `call` on a fresh reader and on one that has already read a byte; the cursor must not move. */
+function expectRefused(call: (ctx: StreamDeserializationContext) => unknown, type: ErrorConstructor, code: string) {
+  for (const skip of [0, 1]) {
+    const ctx = de(EIGHT());
+    ctx.read(skip);
+    let thrown: unknown;
+    try {
+      call(ctx);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(type);
+    expect((thrown as { code?: string }).code).toBe(code);
+    expect(ctx.counter).toBe(skip);
+    expect(ctx.readByte()).toBe(skip + 1);
+  }
+}
+
+describe('a reader only moves by whole bytes (B6)', () => {
+  it.each(NOT_A_NUMBER)('read refuses %s as a length and stays where it was', (_name, value) => {
+    expectRefused((ctx) => ctx.read(bad(value)), TypeError, 'OTS_INVALID_ARGUMENT');
+  });
+
+  it.each(NOT_A_LENGTH)('read refuses %s as a length and stays where it was', (_name, value) => {
+    expectRefused((ctx) => ctx.read(value), RangeError, 'OTS_OUT_OF_RANGE');
+  });
+
+  it('read accepts -0 as zero and the largest safe integer as a length the stream cannot satisfy', () => {
+    const ctx = de(EIGHT());
+    expect(ctx.read(-0)).toEqual(new Uint8Array(0));
+    expect(Object.is(ctx.counter, 0)).toBe(true);
+    expect(() => ctx.read(Number.MAX_SAFE_INTEGER)).toThrow(TruncatedStreamError);
+    expect(ctx.read(8)).toEqual(EIGHT());
+    expect(() => ctx.read(1)).toThrow(TruncatedStreamError);
+    expect(ctx.counter).toBe(8);
+  });
+
+  it.each(NOT_A_NUMBER.filter(([name]) => name !== 'undefined'))(
+    'readVarbytes refuses %s as either bound before reading the length prefix',
+    (_name, value) => {
+      expectRefused((ctx) => ctx.readVarbytes(bad(value)), TypeError, 'OTS_INVALID_ARGUMENT');
+      expectRefused((ctx) => ctx.readVarbytes(8, bad(value)), TypeError, 'OTS_INVALID_ARGUMENT');
+    },
+  );
+
+  it('readVarbytes needs a maximum, and an omitted minimum is zero', () => {
+    expectRefused((ctx) => ctx.readVarbytes(bad(undefined)), TypeError, 'OTS_INVALID_ARGUMENT');
+    expect(de(new Uint8Array([0])).readVarbytes(8, undefined)).toEqual(new Uint8Array(0));
+  });
+
+  it.each(NOT_A_LENGTH)('readVarbytes refuses %s as either bound before reading the length prefix', (_name, value) => {
+    expectRefused((ctx) => ctx.readVarbytes(value), RangeError, 'OTS_OUT_OF_RANGE');
+    expectRefused((ctx) => ctx.readVarbytes(8, value), RangeError, 'OTS_OUT_OF_RANGE');
+  });
+
+  it('readVarbytes refuses a minimum above the maximum as a wrong call, whatever the stream holds', () => {
+    expectRefused((ctx) => ctx.readVarbytes(2, 5), RangeError, 'OTS_OUT_OF_RANGE');
+    const empty = de(new Uint8Array(0));
+    expect(() => empty.readVarbytes(2, 5)).toThrow(RangeError);
+    expect(empty.counter).toBe(0);
+  });
+
+  it('readVarbytes with equal bounds reads exactly that length', () => {
+    expect(de(new Uint8Array([2, 7, 9])).readVarbytes(2, 2)).toEqual(new Uint8Array([7, 9]));
+    expect(() => de(new Uint8Array([1, 7])).readVarbytes(2, 2)).toThrow(UndersizedDataError);
+    expect(() => de(new Uint8Array([3, 7, 9, 1])).readVarbytes(2, 2)).toThrow(OversizedDataError);
+  });
+
+  it.each([
+    ['an array of the same bytes', [1, 2]],
+    ['a string', 'ab'],
+    ['null', null],
+    ['undefined', undefined],
+    ['an object with a length', { length: 2 }],
+  ])('assertMagic refuses %s as the expected magic and stays where it was', (_name, value) => {
+    expectRefused((ctx) => ctx.assertMagic(bad(value)), TypeError, 'OTS_INVALID_ARGUMENT');
+  });
+
+  it('assertMagic takes a Buffer like any other Uint8Array', () => {
+    const ctx = de(EIGHT());
+    ctx.assertMagic(Buffer.from([1, 2]));
+    expect(ctx.counter).toBe(2);
+    expect(() => ctx.assertMagic(Buffer.from([9]))).toThrow(BadMagicError);
+  });
+
+  it('every valid read returns exactly the bytes asked for and moves by that many (property)', () => {
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 64 }), fc.array(fc.nat({ max: 80 })), (bytes, lengths) => {
+        const ctx = de(bytes);
+        let at = 0;
+        for (const n of lengths) {
+          if (n > bytes.length - at) {
+            expect(() => ctx.read(n)).toThrow(TruncatedStreamError);
+          } else {
+            expect(ctx.read(n)).toEqual(bytes.subarray(at, at + n));
+            at += n;
+          }
+          expect(ctx.counter).toBe(at);
+        }
+      }),
+    );
+  });
+
+  it('a length that is not a whole non-negative number never moves the reader (property)', () => {
+    const notWhole = fc.oneof(
+      fc.double().filter((n) => !Number.isSafeInteger(n) || n < 0),
+      fc.integer({ max: -1 }),
+    );
+    fc.assert(
+      fc.property(fc.uint8Array({ maxLength: 16 }), fc.nat({ max: 16 }), notWhole, (bytes, skip, length) => {
+        const ctx = de(bytes);
+        const start = Math.min(skip, bytes.length);
+        ctx.read(start);
+        expect(() => ctx.read(length)).toThrow(RangeError);
+        expect(ctx.counter).toBe(start);
+      }),
+    );
+  });
+});

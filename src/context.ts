@@ -11,6 +11,20 @@ import {
   TrailingGarbageError,
 } from './errors.js';
 
+/**
+ * A byte count given by the caller: a safe integer >= 0. Anything else is refused before the
+ * reader moves, so the cursor is always a whole offset. The value is not put in the message:
+ * formatting a symbol would throw before the coded error does.
+ */
+function checkLength(name: string, value: number): void {
+  if (typeof value !== 'number') {
+    throw coded(new TypeError(`${name} must be a number; got ${typeof value}`), 'OTS_INVALID_ARGUMENT');
+  }
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw coded(new RangeError(`${name} must be a safe integer >= 0; got ${value}`), 'OTS_OUT_OF_RANGE');
+  }
+}
+
 /** Reader for the OTS binary format. Private cursor, fail-closed. */
 export class StreamDeserializationContext {
   readonly #buffer: Uint8Array;
@@ -29,8 +43,8 @@ export class StreamDeserializationContext {
 
   /** Reads `length` bytes. Throws when the stream does not hold enough. */
   read(length: number): Uint8Array {
-    if (length < 0) throw coded(new RangeError('read length must be >= 0'), 'OTS_OUT_OF_RANGE');
-    if (this.#counter + length > this.#buffer.length) {
+    checkLength('read length', length);
+    if (length > this.#buffer.length - this.#counter) {
       throw new TruncatedStreamError(
         `attempted to read ${length} bytes at offset ${this.#counter}, only ${this.#buffer.length - this.#counter} available`,
       );
@@ -71,8 +85,13 @@ export class StreamDeserializationContext {
     return value;
   }
 
-  /** Reads a varbytes block. `maxLen` is mandatory (DoS defense). */
+  /** Reads a varbytes block. `maxLen` is mandatory (DoS defense); the bounds are checked before the prefix is read. */
   readVarbytes(maxLen: number, minLen = 0): Uint8Array {
+    checkLength('maxLen', maxLen);
+    checkLength('minLen', minLen);
+    if (minLen > maxLen) {
+      throw coded(new RangeError(`minLen ${minLen} exceeds maxLen ${maxLen}`), 'OTS_OUT_OF_RANGE');
+    }
     const length = this.readVaruint();
     if (length > maxLen) {
       throw new OversizedDataError(`varbytes length ${length} exceeds maxLen ${maxLen}`);
@@ -85,6 +104,9 @@ export class StreamDeserializationContext {
 
   /** Verifies the header magic number. */
   assertMagic(expectedMagic: Uint8Array): void {
+    if (!(expectedMagic instanceof Uint8Array)) {
+      throw coded(new TypeError('assertMagic expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+    }
     const actual = this.read(expectedMagic.length);
     if (!bytesEqual(expectedMagic, actual)) {
       throw new BadMagicError('header magic mismatch');
