@@ -161,7 +161,6 @@ A node in the proof tree. Each node holds a digest (`msg`), direct attestations,
 | `.getAttestations()` | All attestations anywhere in the tree |
 | `.allAttestations()` | All `{ msg, attestation }` pairs in the tree |
 | `.hasBitcoinAttestation()` | `true` if a Bitcoin attestation is present. Presence only, no cryptography |
-| `.verifyBitcoin(provider)` | Verify the proof against a block header |
 | `.allTips()` | The leaf digests (nodes with no operations) |
 | `.equals(other)` | Deep structural equality |
 

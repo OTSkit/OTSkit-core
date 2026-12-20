@@ -8,22 +8,9 @@ import {
   serializeAttestation,
   compareAttestations,
   copyAttestation,
-  verifyBitcoinAttestation,
 } from './notary.js';
 import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
-import {
-  TreeTooDeepError,
-  DeserializationError,
-  EmptyTimestampError,
-  MergeError,
-  VerificationError,
-} from './errors.js';
-
-/** Provider of raw block headers. The caller manages the network; `@otskit/core` does no fetching. */
-export interface BlockHeaderProvider {
-  /** Returns the 80 raw bytes of the block header at the given height. */
-  getBlockHeader(height: number): Promise<Uint8Array>;
-}
+import { TreeTooDeepError, DeserializationError, EmptyTimestampError, MergeError } from './errors.js';
 
 /** Maximum tree depth while deserializing (stack-overflow defense). */
 const MAX_TREE_DEPTH = 256;
@@ -294,23 +281,6 @@ export class Timestamp {
   /** True if the tree holds at least one Bitcoin attestation. Checks presence only, not cryptography. */
   hasBitcoinAttestation(): boolean {
     return this.allAttestations().some(({ attestation }) => attestation.kind === 'bitcoin');
-  }
-
-  /**
-   * Real cryptographic verification: finds the first Bitcoin attestation in the tree and checks
-   * that the node digest matches the merkle root of the header at that height.
-   * The caller supplies the provider; this function performs no network fetches.
-   * @returns block.time of the confirming block
-   * @throws VerificationError when there is no Bitcoin attestation or verification fails
-   */
-  async verifyBitcoin(provider: BlockHeaderProvider): Promise<number> {
-    for (const { msg, attestation } of this.allAttestations()) {
-      if (attestation.kind === 'bitcoin') {
-        const rawHeader = await provider.getBlockHeader(attestation.height);
-        return verifyBitcoinAttestation(msg, attestation, rawHeader, attestation.height);
-      }
-    }
-    throw new VerificationError('no Bitcoin attestation found in timestamp tree');
   }
 
   /** The messages of the tree's leaves (nodes with no ops). */

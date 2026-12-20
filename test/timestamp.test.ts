@@ -1,10 +1,18 @@
 // test/timestamp.test.ts
 import { describe, it, expect } from 'vitest';
 import { Timestamp } from '../src/timestamp.js';
-import type { BlockHeaderProvider } from '../src/timestamp.js';
+// @ts-expect-error BlockHeaderProvider is gone with verifyBitcoin; this line fails typecheck if it comes back
+import type { BlockHeaderProvider as _BlockHeaderProvider } from '../src/index.js';
 import { Op, OpSHA256, OpSHA1, OpAppend, OpPrepend, OpReverse } from '../src/ops.js';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
-import { makePending, makeBitcoin, makeLitecoin, makeUnknown, serializeAttestation } from '../src/notary.js';
+import {
+  makePending,
+  makeBitcoin,
+  makeLitecoin,
+  makeUnknown,
+  serializeAttestation,
+  verifyAgainstRawHeader,
+} from '../src/notary.js';
 import type { Attestation } from '../src/notary.js';
 import { bytesToHex, hexToBytes } from '../src/utils.js';
 import {
@@ -718,7 +726,7 @@ describe('Timestamp — addExisting (cross-link Merkle)', () => {
   });
 });
 
-// ─── M2: hasBitcoinAttestation / verifyBitcoin ────────────────────────────────
+// ─── M2: hasBitcoinAttestation ────────────────────────────────
 
 // Bitcoin genesis block (80 bytes, same vector as in notary.test.ts)
 const GENESIS_RAW_HEADER_HEX_TS =
@@ -768,33 +776,35 @@ describe('Timestamp — hasBitcoinAttestation (M2)', () => {
   });
 });
 
-describe('Timestamp — verifyBitcoin (M2)', () => {
-  it('devuelve block.time cuando el provider devuelve el header correcto', async () => {
-    const ts = new Timestamp(GENESIS_MERKLE_ROOT_INTERNAL);
-    ts.addAttestation(makeBitcoin(0));
-    const provider: BlockHeaderProvider = {
-      getBlockHeader: async (_height: number) => GENESIS_RAW_HEADER,
-    };
-    await expect(ts.verifyBitcoin(provider)).resolves.toBe(GENESIS_TIME);
+describe('Timestamp — checking a Bitcoin attestation is left to the caller', () => {
+  it("verifyBitcoin is gone: which attestation to check, and in what order, is the caller's policy", () => {
+    expect('verifyBitcoin' in new Timestamp(new Uint8Array(32))).toBe(false);
   });
 
-  it('throws VerificationError when the provider returns a wrong header', async () => {
+  it('a valid attestation is found behind one that fails, with allAttestations and verifyAgainstRawHeader', () => {
     const ts = new Timestamp(GENESIS_MERKLE_ROOT_INTERNAL);
+    ts.addAttestation(makeBitcoin(5));
     ts.addAttestation(makeBitcoin(0));
-    const wrongHeader = new Uint8Array(80); // todo ceros → merkle root y time no coinciden
-    const provider: BlockHeaderProvider = {
-      getBlockHeader: async (_height: number) => wrongHeader,
-    };
-    await expect(ts.verifyBitcoin(provider)).rejects.toThrow(VerificationError);
-  });
+    const headers = new Map([
+      [0, GENESIS_RAW_HEADER],
+      [5, new Uint8Array(80).fill(1)],
+    ]);
 
-  it('throws VerificationError when the tree holds no Bitcoin attestation', async () => {
-    const ts = new Timestamp(new Uint8Array(32));
-    ts.addAttestation(makePending('https://a.pool.opentimestamps.org'));
-    const provider: BlockHeaderProvider = {
-      getBlockHeader: async () => new Uint8Array(80),
-    };
-    await expect(ts.verifyBitcoin(provider)).rejects.toThrow(VerificationError);
+    const verified: { height: number; time: number }[] = [];
+    const failed: number[] = [];
+    for (const { msg, attestation } of ts.allAttestations()) {
+      if (attestation.kind !== 'bitcoin') continue;
+      try {
+        const time = verifyAgainstRawHeader(msg, headers.get(attestation.height)!);
+        verified.push({ height: attestation.height, time });
+      } catch (err) {
+        expect(err).toBeInstanceOf(VerificationError);
+        failed.push(attestation.height);
+      }
+    }
+
+    expect(verified).toEqual([{ height: 0, time: GENESIS_TIME }]);
+    expect(failed).toEqual([5]);
   });
 });
 
