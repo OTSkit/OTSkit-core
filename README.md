@@ -30,7 +30,7 @@ The next generation of [`@alexalves87/opentimestamps`](https://www.npmjs.com/pac
 
 - **Zero dependencies** — pure TypeScript implementation, no npm supply chain risk
 - **Fail-closed by design** — strict input validation; rejects `ArrayBuffer`, `Buffer`, and any malformed input by default
-- **TypeScript-first** — full type declarations, TypeScript 6 strict mode, ESM + CJS dual build
+- **TypeScript-first** — full type declarations, TypeScript 6 strict mode, one ESM build that `import` and `require()` both load
 - **Complete protocol** — create, serialize, deserialize, merge, and verify timestamps
 - **Merkle tree support** — batch-timestamp thousands of documents in a single blockchain transaction
 - **Pure crypto** — built-in SHA1, SHA256, and RIPEMD-160 with no native bindings
@@ -232,7 +232,7 @@ git clone https://github.com/OTSkit/OTSkit-core.git
 cd OTSkit-core
 npm install
 npm test           # run the full test suite
-npm run build      # ESM + CJS + TypeScript declarations
+npm run build      # ESM + TypeScript declarations
 npm run coverage   # test coverage report
 ```
 

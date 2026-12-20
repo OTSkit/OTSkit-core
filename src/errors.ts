@@ -41,7 +41,8 @@ export type OtsErrorCode =
  * Base of every error class of this library. `name` and `code` are written out as literals in
  * each class, so they survive a minifier that renames the classes.
  *
- * `instanceof` only works within one copy of the package (the ESM and CJS builds are two);
+ * `import` and `require()` load the same copy of the package, so `instanceof` works between
+ * them. Two installed copies (two versions, or one bundled twice) are still different classes;
  * `error.code` works across copies.
  */
 export abstract class OtsError extends Error {
