@@ -50,7 +50,7 @@ export abstract class Op {
   abstract equals(other: Op): boolean;
 }
 
-/** Operaciones con un argumento (append/prepend). */
+/** Operations that take one argument (append/prepend). */
 export abstract class OpBinary extends Op {
   // The arg forms the op's key in the Timestamp tree, so nobody else may hold it.
   // `new Uint8Array(arg)` and not `arg.slice()`: on a Node Buffer, slice() is a view.
@@ -77,7 +77,7 @@ export abstract class OpBinary extends Op {
   }
 }
 
-/** Concatena un sufijo (arg) al mensaje. */
+/** Appends a suffix (arg) to the message. */
 export class OpAppend extends OpBinary {
   static readonly TAG = 0xf0;
   readonly tag = OpAppend.TAG;
@@ -98,7 +98,7 @@ export class OpAppend extends OpBinary {
   }
 }
 
-/** Concatena un prefijo (arg) delante del mensaje. */
+/** Prepends a prefix (arg) to the message. */
 export class OpPrepend extends OpBinary {
   static readonly TAG = 0xf1;
   readonly tag = OpPrepend.TAG;
@@ -119,10 +119,10 @@ export class OpPrepend extends OpBinary {
   }
 }
 
-/** Operaciones sin argumento. */
+/** Operations that take no argument. */
 export abstract class OpUnary extends Op {}
 
-/** Invierte el orden de los bytes del mensaje. */
+/** Reverses the byte order of the message. */
 export class OpReverse extends OpUnary {
   static readonly TAG = 0xf2;
   readonly tag = OpReverse.TAG;

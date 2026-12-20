@@ -48,14 +48,14 @@ declare abstract class Op$1 {
     /** Structural equality with another operation. */
     abstract equals(other: Op$1): boolean;
 }
-/** Operaciones con un argumento (append/prepend). */
+/** Operations that take one argument (append/prepend). */
 declare abstract class OpBinary extends Op$1 {
     #private;
     constructor(arg: Uint8Array);
     /** The argument (a copy: writing into it does not change the operation). */
     get arg(): Uint8Array;
 }
-/** Concatena un sufijo (arg) al mensaje. */
+/** Appends a suffix (arg) to the message. */
 declare class OpAppend extends OpBinary {
     static readonly TAG = 240;
     readonly tag = 240;
@@ -64,7 +64,7 @@ declare class OpAppend extends OpBinary {
     call(msg: Uint8Array): Uint8Array;
     equals(other: Op$1): boolean;
 }
-/** Concatena un prefijo (arg) delante del mensaje. */
+/** Prepends a prefix (arg) to the message. */
 declare class OpPrepend extends OpBinary {
     static readonly TAG = 241;
     readonly tag = 241;
@@ -73,10 +73,10 @@ declare class OpPrepend extends OpBinary {
     call(msg: Uint8Array): Uint8Array;
     equals(other: Op$1): boolean;
 }
-/** Operaciones sin argumento. */
+/** Operations that take no argument. */
 declare abstract class OpUnary extends Op$1 {
 }
-/** Invierte el orden de los bytes del mensaje. */
+/** Reverses the byte order of the message. */
 declare class OpReverse extends OpUnary {
     static readonly TAG = 242;
     readonly tag = 242;
