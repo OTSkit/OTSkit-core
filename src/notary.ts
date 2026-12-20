@@ -101,6 +101,9 @@ function checkPayloadSize(payload: Uint8Array): void {
 
 /** Creates a PendingAttestation, validating the URI. `uriBytes` derive from `uri` (UTF-8/ASCII). */
 export function makePending(uri: string): PendingAttestation {
+  if (typeof uri !== 'string') {
+    throw coded(new TypeError('pending attestation URI must be a string'), 'OTS_INVALID_ARGUMENT');
+  }
   const uriBytes = textToBytes(uri);
   const validated = decodeAndValidateUri(uriBytes);
   return { kind: 'pending', tag: PENDING_TAG.slice(), uri: validated, uriBytes };
@@ -151,6 +154,55 @@ export function copyAttestation(att: Attestation): Attestation {
   }
 }
 
+/** The tag of a known kind is fixed: the reader tells kinds apart by these 8 bytes alone. */
+function checkTag(tag: Uint8Array, expected: Uint8Array, kind: string): void {
+  if (!(tag instanceof Uint8Array) || !bytesEqual(tag, expected)) {
+    throw coded(new TypeError(`a ${kind} attestation must carry the ${kind} tag`), 'OTS_INVALID_ARGUMENT');
+  }
+}
+
+/**
+ * The single door for an attestation that comes from outside (a factory result or an
+ * object written by hand): checks every field against what the reader accepts and
+ * returns the frozen copy to keep. Refuses instead of repairing, so nothing is ever
+ * written that cannot be read back, or that reads back as another kind.
+ * @internal
+ */
+export function parseAttestation(att: Attestation): Attestation {
+  if (att == null || typeof att !== 'object') {
+    throw coded(new TypeError('an attestation must be an object'), 'OTS_INVALID_ARGUMENT');
+  }
+  switch (att.kind) {
+    case 'pending': {
+      checkTag(att.tag, PENDING_TAG, att.kind);
+      if (!(att.uriBytes instanceof Uint8Array)) {
+        throw coded(new TypeError('pending attestation uriBytes must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+      }
+      if (decodeAndValidateUri(att.uriBytes) !== att.uri) {
+        throw coded(new TypeError('pending attestation uri does not match its uriBytes'), 'OTS_INVALID_ARGUMENT');
+      }
+      break;
+    }
+    case 'bitcoin':
+      checkTag(att.tag, BITCOIN_TAG, att.kind);
+      checkHeight(att.height);
+      break;
+    case 'litecoin':
+      checkTag(att.tag, LITECOIN_TAG, att.kind);
+      checkHeight(att.height);
+      break;
+    case 'unknown':
+      makeUnknown(att.tag, att.payload);
+      break;
+    default:
+      throw coded(
+        new TypeError(`unknown attestation kind '${String((att as { kind?: unknown }).kind)}'`),
+        'OTS_INVALID_ARGUMENT',
+      );
+  }
+  return copyAttestation(att);
+}
+
 /** Deserializes an attestation: `tag[8] + varbytes(payload)`, payload parsed in an isolated sub-context. */
 export function deserializeAttestation(ctx: StreamDeserializationContext): Attestation {
   // `new Uint8Array(view)` and not `.slice()`: on a Node Buffer, slice() is a view of the input.
@@ -184,25 +236,28 @@ function serializePayload(ctx: StreamSerializationContext, att: Attestation): vo
       return;
     case 'bitcoin':
     case 'litecoin':
-      // Also guards attestations built by hand, which skip the factories.
-      checkHeight(att.height);
       ctx.writeVaruint(att.height);
       return;
     case 'unknown':
-      // Also guards attestations built by hand, which skip the factories.
-      checkPayloadSize(att.payload);
       ctx.writeBytes(att.payload);
       return;
   }
 }
 
-/** Serializes an attestation: `tag[8] + varbytes(payload)`. */
-export function serializeAttestation(ctx: StreamSerializationContext, att: Attestation): void {
-  // The payload goes first: if it is refused, nothing has reached `ctx` yet.
+/**
+ * Writes an attestation that already went through `parseAttestation` or the reader.
+ * @internal
+ */
+export function writeAttestation(ctx: StreamSerializationContext, att: Attestation): void {
   const payloadCtx = new StreamSerializationContext();
   serializePayload(payloadCtx, att);
   ctx.writeBytes(att.tag);
   ctx.writeVarbytes(payloadCtx.getOutput());
+}
+
+/** Serializes an attestation: `tag[8] + varbytes(payload)`. One the reader would refuse is not written. */
+export function serializeAttestation(ctx: StreamSerializationContext, att: Attestation): void {
+  writeAttestation(ctx, parseAttestation(att));
 }
 
 /**
@@ -262,6 +317,15 @@ export interface BlockHeader {
   readonly time: number;
 }
 
+/** A verifier only ever fails with `VerificationError`, also when it is handed the wrong type. */
+function checkDigest(digest: Uint8Array): void {
+  if (!(digest instanceof Uint8Array) || digest.length !== MERKLEROOT_SIZE) {
+    throw new VerificationError(
+      `expected digest of ${MERKLEROOT_SIZE} bytes; got ${digest instanceof Uint8Array ? digest.length : 'non-Uint8Array'}`,
+    );
+  }
+}
+
 /**
  * Verifies a 32-byte digest against the merkle root of a raw block header (80 bytes).
  * The merkle root is extracted from bytes 36..68 in Bitcoin's INTERNAL byte order (the
@@ -269,9 +333,7 @@ export interface BlockHeader {
  * of Bitcoin APIs (block explorers, `getblock` RPC). Returns the block timestamp on success.
  */
 export function verifyAgainstRawHeader(digest: Uint8Array, rawHeader: Uint8Array): number {
-  if (digest.length !== MERKLEROOT_SIZE) {
-    throw new VerificationError(`expected digest of ${MERKLEROOT_SIZE} bytes; got ${digest.length}`);
-  }
+  checkDigest(digest);
   if (!(rawHeader instanceof Uint8Array) || rawHeader.length !== BLOCK_HEADER_SIZE) {
     throw new VerificationError(
       `expected raw block header of ${BLOCK_HEADER_SIZE} bytes; got ${rawHeader instanceof Uint8Array ? rawHeader.length : 'non-Uint8Array'}`,
@@ -300,6 +362,9 @@ export function verifyBitcoinAttestation(
   rawHeader: Uint8Array,
   headerHeight: number,
 ): number {
+  if (attestation?.kind !== 'bitcoin') {
+    throw new VerificationError('expected a bitcoin attestation');
+  }
   if (headerHeight !== attestation.height) {
     throw new VerificationError(
       `header height ${headerHeight} does not match attestation height ${attestation.height}`,
@@ -316,10 +381,8 @@ export function verifyBitcoinAttestation(
  * Returns `block.time` on success; throws `VerificationError` on any mismatch.
  */
 export function verifyAgainstBlockheader(digest: Uint8Array, block: BlockHeader): number {
-  if (digest.length !== 32) {
-    throw new VerificationError(`expected digest of 32 bytes; got ${digest.length}`);
-  }
-  if (typeof block.merkleroot !== 'string' || !MERKLEROOT_RE.test(block.merkleroot)) {
+  checkDigest(digest);
+  if (block == null || typeof block.merkleroot !== 'string' || !MERKLEROOT_RE.test(block.merkleroot)) {
     throw new VerificationError('block merkleroot is not a 64-char hex string');
   }
   if (!Number.isInteger(block.time) || block.time <= 0) {

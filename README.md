@@ -138,7 +138,7 @@ Immutable wrapper for a `.ots` proof file.
 | Member | Description |
 |--------|-------------|
 | `DetachedTimestampFile.fromBytes(op, content)` | Create from raw file bytes |
-| `DetachedTimestampFile.fromHash(op, digest)` | Create from a pre-computed digest |
+| `DetachedTimestampFile.fromHash(op, digest, options?)` | Create from a pre-computed digest. SHA-1 and RIPEMD-160 need `{ allowWeakHashForLegacyInterop: true }` |
 | `DetachedTimestampFile.deserialize(bytes)` | Parse a `.ots` file (`Uint8Array` only — fail-closed) |
 | `.serializeToBytes()` | Serialize back to `.ots` bytes |
 | `.fileDigest()` | The file's hash as `Uint8Array` (defensive copy) |

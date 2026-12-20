@@ -5,9 +5,10 @@ import { Op, OpBinary, MAX_MSG_LENGTH } from './ops.js';
 import {
   type Attestation,
   deserializeAttestation,
-  serializeAttestation,
+  writeAttestation,
   compareAttestations,
   copyAttestation,
+  parseAttestation,
 } from './notary.js';
 import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
 import { TreeTooDeepError, DeserializationError, EmptyTimestampError, MergeError } from './errors.js';
@@ -23,6 +24,9 @@ export interface Branch {
 
 /** Canonical binary serialization of an op (tag [+ arg]). */
 function opToBytes(op: Op): Uint8Array {
+  if (!(op instanceof Op)) {
+    throw coded(new TypeError('expected an Op'), 'OTS_INVALID_ARGUMENT');
+  }
   const ctx = new StreamSerializationContext();
   op.serialize(ctx);
   return ctx.getOutput();
@@ -36,7 +40,7 @@ function opKey(op: Op): string {
 /** Key of an attestation for a node's set: hex of its serialization (tag + content). */
 function attestationKey(att: Attestation): string {
   const ctx = new StreamSerializationContext();
-  serializeAttestation(ctx, att);
+  writeAttestation(ctx, att);
   return bytesToHex(ctx.getOutput());
 }
 
@@ -100,19 +104,13 @@ export class Timestamp {
   }
 
   /**
-   * Adds an attestation, validating that its `kind` is one of the known types.
+   * Adds an attestation: one a factory made, or a plain object with the same fields.
+   * Every field is checked against what the reader accepts; an invalid one is refused.
    * One the node already holds (same tag and content) is not added again.
    * The node keeps its own copy: later changes to `att` do not reach the tree.
    */
   addAttestation(att: Attestation): void {
-    if (att == null || typeof att !== 'object') {
-      throw coded(new TypeError('addAttestation requires a valid Attestation object'), 'OTS_INVALID_ARGUMENT');
-    }
-    const kind = (att as { kind?: unknown }).kind;
-    if (kind !== 'pending' && kind !== 'bitcoin' && kind !== 'litecoin' && kind !== 'unknown') {
-      throw coded(new TypeError(`addAttestation: unknown kind '${String(kind)}'`), 'OTS_INVALID_ARGUMENT');
-    }
-    this.#keepAttestation(copyAttestation(att));
+    this.#keepAttestation(parseAttestation(att));
   }
 
   #keepAttestation(att: Attestation): void {
@@ -195,7 +193,7 @@ export class Timestamp {
     for (const attestation of attestations) {
       if (index < total - 1) ctx.writeByte(0xff);
       ctx.writeByte(0x00);
-      serializeAttestation(ctx, attestation);
+      writeAttestation(ctx, attestation);
       index++;
     }
     for (const { op, stamp } of branches) {
@@ -232,10 +230,11 @@ export class Timestamp {
     if (!(stamp instanceof Timestamp)) {
       throw coded(new TypeError('addExisting requires a Timestamp'), 'OTS_INVALID_ARGUMENT');
     }
+    const key = opKey(op);
     if (!bytesEqual(op.call(this.msg), stamp.msg)) {
       throw new MergeError('operation result does not match the existing timestamp message');
     }
-    this.#ops.set(opKey(op), { op, stamp });
+    this.#ops.set(key, { op, stamp });
     return stamp;
   }
 

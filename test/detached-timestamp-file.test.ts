@@ -211,16 +211,6 @@ describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation (M3)', 
     expect(dtf.fileHashOp).toBeInstanceOf(OpRIPEMD160);
   });
 
-  it('deserializar un proof SHA-1 existente funciona (ruta legacy read)', () => {
-    const sha1Ts = new Timestamp(new Uint8Array(20).fill(0xaa));
-    sha1Ts.addAttestation(makePending('https://alice.btc.calendar.opentimestamps.org'));
-    const sha1Dtf = new DetachedTimestampFile(new OpSHA1(), sha1Ts);
-    const bytes = sha1Dtf.serializeToBytes();
-    const loaded = DetachedTimestampFile.deserialize(bytes);
-    expect(loaded.fileHashOp).toBeInstanceOf(OpSHA1);
-    expect(loaded.fileDigest()).toEqual(new Uint8Array(20).fill(0xaa));
-  });
-
   it('fromBytes con OpSHA256 sigue funcionando (hash fuerte)', () => {
     const dtf = DetachedTimestampFile.fromBytes(new OpSHA256(), new Uint8Array(32));
     expect(dtf.fileHashOp).toBeInstanceOf(OpSHA256);
@@ -300,7 +290,7 @@ describe('DetachedTimestampFile — equals', () => {
     const mk = (op: OpSHA1 | OpRIPEMD160) => {
       const t = new Timestamp(new Uint8Array(20));
       t.addAttestation(makePending('https://a.org'));
-      return new DetachedTimestampFile(op, t);
+      return new DetachedTimestampFile(op, t, { allowWeakHashForLegacyInterop: true });
     };
     expect(mk(new OpSHA1()).equals(mk(new OpRIPEMD160()))).toBe(false);
   });

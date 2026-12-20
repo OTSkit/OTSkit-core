@@ -40,4 +40,5 @@ export {
 export type { Branch } from './timestamp.js';
 export { Timestamp } from './timestamp.js';
 export { makeMerkleTree } from './merkle.js';
+export type { WeakHashOptions } from './detached-timestamp-file.js';
 export { DetachedTimestampFile } from './detached-timestamp-file.js';

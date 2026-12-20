@@ -47,6 +47,10 @@ export function catSha256d(left: Timestamp, right: Timestamp): Timestamp {
  * @throws {TypeError} if any element is not a Timestamp.
  */
 export function makeMerkleTree(timestamps: readonly Timestamp[]): Timestamp {
+  const given: unknown = timestamps;
+  if (!Array.isArray(given)) {
+    throw coded(new TypeError('makeMerkleTree requires an array of Timestamps'), 'OTS_INVALID_ARGUMENT');
+  }
   if (timestamps.length === 0) {
     throw new EmptyMerkleTreeError('makeMerkleTree requires at least one timestamp');
   }

@@ -54,6 +54,9 @@ export abstract class Op {
   }
 
   protected checkMsg(msg: Uint8Array): void {
+    if (!(msg instanceof Uint8Array)) {
+      throw coded(new TypeError('an operation applies to a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+    }
     if (msg.length > this.maxMsgLength) {
       throw new MessageTooLongError(`message length ${msg.length} exceeds ${this.maxMsgLength}`);
     }
@@ -77,6 +80,13 @@ export abstract class OpBinary extends Op {
     super();
     if (!(arg instanceof Uint8Array)) {
       throw coded(new TypeError('OpBinary arg must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+    }
+    // What the reader accepts: an op outside this range would be written and never read back.
+    if (arg.length < 1 || arg.length > MAX_RESULT_LENGTH) {
+      throw coded(
+        new RangeError(`OpBinary arg must be 1 to ${MAX_RESULT_LENGTH} bytes; got ${arg.length}`),
+        'OTS_OUT_OF_RANGE',
+      );
     }
     this.#arg = new Uint8Array(arg);
   }
