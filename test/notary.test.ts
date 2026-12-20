@@ -375,6 +375,11 @@ describe('verifyAgainstBlockheader', () => {
     expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 0 })).toThrow(VerificationError);
   });
 
+  it('a block time is the 32-bit field of a header: 2**32 - 1 is the last one accepted', () => {
+    expect(verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 2 ** 32 - 1 })).toBe(2 ** 32 - 1);
+    expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 2 ** 32 })).toThrow(VerificationError);
+  });
+
   it('digest no coincide con merkleroot → VerificationError', () => {
     const other = hexToBytes('b'.repeat(64));
     expect(() => verifyAgainstBlockheader(other, { merkleroot: ROOT, time: 1 })).toThrow(VerificationError);

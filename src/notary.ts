@@ -342,8 +342,9 @@ export function verifyAgainstBlockheader(digest: Uint8Array, block: BlockHeader)
   if (block == null || typeof block.merkleroot !== 'string' || !MERKLEROOT_RE.test(block.merkleroot)) {
     throw new VerificationError('block merkleroot is not a 64-char hex string');
   }
-  if (!Number.isInteger(block.time) || block.time <= 0) {
-    throw new VerificationError('block time is not a positive integer');
+  // The time of a header is a 32-bit field: a larger one cannot have come from a block.
+  if (!Number.isInteger(block.time) || block.time <= 0 || block.time > 0xffffffff) {
+    throw new VerificationError('block time is not a positive 32-bit integer');
   }
   if (!bytesEqual(digest, hexToBytes(block.merkleroot).reverse())) {
     throw new VerificationError('digest does not match block merkleroot');
