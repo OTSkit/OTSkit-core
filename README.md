@@ -94,7 +94,7 @@ Three steps, and the library does the first and the last. The middle one is your
 the header of the block from a source you trust.
 
 ```ts
-import { DetachedTimestampFile, verifyAgainstBlockheader } from '@otskit/core';
+import { DetachedTimestampFile, VerificationError, verifyAgainstBlockheader } from '@otskit/core';
 import { readFileSync } from 'node:fs';
 
 const content = readFileSync('hello-world.txt');
@@ -113,13 +113,19 @@ const headers = new Map([
   [358391, { merkleroot: '8a1b66ecb7cbd07d8139a7e7d7f2c41aab1f5009b8364aaf61d03ad245e47e00', time: 1432827678 }],
 ]);
 
-// 3. The attestation must lead to the merkle root of the block it names.
+// 3. An attestation must lead to the merkle root of the block it names. One that does is
+//    enough; one that does not says nothing about the others.
 for (const { msg, attestation } of proof.timestamp.allAttestations()) {
   if (attestation.kind !== 'bitcoin') continue;
   const header = headers.get(attestation.height);
   if (header === undefined) continue;
-  const time = verifyAgainstBlockheader(msg, header); // throws VerificationError on a mismatch
-  console.log(`Existed before ${new Date(time * 1000).toISOString()} (Bitcoin block ${attestation.height})`);
+  try {
+    const time = verifyAgainstBlockheader(msg, header);
+    console.log(`Existed before ${new Date(time * 1000).toISOString()} (Bitcoin block ${attestation.height})`);
+  } catch (error) {
+    if (!(error instanceof VerificationError)) throw error;
+    console.log(`Bitcoin block ${attestation.height} does not confirm this proof`);
+  }
 }
 ```
 
@@ -127,7 +133,9 @@ for (const { msg, attestation } of proof.timestamp.allAttestations()) {
 Existed before 2015-05-28T15:41:18.000Z (Bitcoin block 358391)
 ```
 
-A proof with no Bitcoin attestation prints nothing here: it is pending, not verified.
+Only a line that says "Existed before" is a verification. If none is printed, this example verified
+nothing: the proof may still be pending, be attested only on another chain, or name a block
+whose header you did not supply.
 An old proof whose file was hashed with SHA-1 or RIPEMD-160 is refused at step 1 with
 `OTS_WEAK_HASH`, unless you pass `{ allowWeakHashForLegacyInterop: true }` to `fromBytes`.
 `verifyAgainstRawHeader` does the same with the 80 raw bytes of a header. Neither checks
@@ -311,7 +319,7 @@ for people and may change in any release.
 | `OTS_INVALID_URI` | The URI of a pending attestation is empty, too long or has forbidden characters |
 | `OTS_TREE_TOO_DEEP` | More than 255 operations in a row, in a file or in a tree in memory |
 | `OTS_OP_EXECUTION_FAILED` | An operation could not be applied |
-| `OTS_MESSAGE_TOO_LONG` | The message of an operation exceeds 4096 bytes |
+| `OTS_MESSAGE_TOO_LONG` | The message is longer than the operation takes: 4096 bytes, or 2048 for `OpHexlify`, whose result is twice as long |
 | `OTS_RESULT_TOO_LONG` | The result of an operation exceeds 4096 bytes |
 | `OTS_VERIFICATION_FAILED` | The digest is not the merkle root of the header, or the header is not valid |
 | `OTS_EMPTY_TIMESTAMP` | A node with no attestations and no branches cannot be written |

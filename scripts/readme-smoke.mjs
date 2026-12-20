@@ -110,6 +110,22 @@ try {
     long.map(() => 0x42),
   );
   refusesAnotherDocument('a long document');
+
+  // A proof that names a block which does not confirm it, and then one that does: the example
+  // must say so about the first and still reach the second.
+  const { makeBitcoin, OpAppend } = await import(join(installed, 'dist', 'index.js'));
+  const real = DetachedTimestampFile.deserialize(readFileSync(join(root, PROOF)));
+  const wrong = real.timestamp.add(new OpAppend(new Uint8Array([1]))).add(new OpSHA256());
+  wrong.addAttestation(makeBitcoin(358391));
+  writeFileSync(join(dir, 'hello-world.txt.ots'), real.serializeToBytes());
+  writeFileSync(join(dir, 'hello-world.txt'), 'Hello World!\n');
+  for (const example of readers) {
+    const { status, stdout, stderr } = run(example);
+    assert.equal(status, 0, `${example.name} goes on after an attestation that does not verify: ${stderr}`);
+    const lines = stdout.trimEnd().split('\n');
+    assert.equal(lines.length, 2, `${example.name} reports both attestations: ${stdout}`);
+    assert.equal(lines.filter((line) => line.startsWith('Existed before')).length, 1, stdout);
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
