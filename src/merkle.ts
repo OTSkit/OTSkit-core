@@ -33,8 +33,8 @@ export function catSha256(left: Timestamp, right: Timestamp): Timestamp {
  * the MMR of the original `merkle.js` (each round pairs adjacent elements; an
  * odd leftover passes through untouched to the next round).
  *
- * @throws {EmptyMerkleTreeError} if the list is empty.
- * @throws {TypeError} if any element is not a Timestamp.
+ * Throws `OTS_EMPTY_MERKLE_TREE` if the list is empty, and a `TypeError` (`OTS_INVALID_ARGUMENT`)
+ * if the argument is not an array of timestamps.
  */
 export function makeMerkleTree(timestamps: readonly Timestamp[]): Timestamp {
   const given: unknown = timestamps;

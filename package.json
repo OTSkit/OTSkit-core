@@ -36,6 +36,7 @@
   "sideEffects": false,
   "files": [
     "dist",
+    "MIGRATION.md",
     "SECURITY.md"
   ],
   "scripts": {

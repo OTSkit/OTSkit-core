@@ -1,0 +1,94 @@
+// Compiles and runs the examples of the documentation against the packed package, the files
+// npm would publish. CI runs it after the build.
+//
+// Every ```ts block of README.md and MIGRATION.md is compiled exactly as written, as a module
+// of its own: nothing is added, so an example that forgets an import or a variable fails.
+// Each README example is then run next to `hello-world.txt` and its real proof, and what it
+// prints must be the ```text block that follows it in the README. The examples that read the
+// document must fail when the document is a different one.
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+const PROOF = 'test/fixtures/ots/opentimestamps-client/hello-world.txt.ots';
+const LANGUAGES = new Set(['ts', 'text', 'bash']);
+
+/** The fenced blocks of a Markdown text, in order. */
+const fences = (markdown) =>
+  [...markdown.matchAll(/^```(\w*)\n([\s\S]*?)^```/gm)].map(([, language, body]) => ({ language, body }));
+
+// Outside the repository, so nothing resolves through the working tree.
+const dir = mkdtempSync(join(tmpdir(), 'otskit-core-readme-'));
+try {
+  execFileSync('npm', ['pack', '--pack-destination', dir], { cwd: root, stdio: 'ignore' });
+  const [filename] = readdirSync(dir);
+  const installed = join(dir, 'node_modules', '@otskit', 'core');
+  mkdirSync(installed, { recursive: true });
+  execFileSync('tar', ['-xzf', join(dir, filename), '-C', installed, '--strip-components=1']);
+
+  const examples = []; // { name, source, output } — output only for the README
+  for (const doc of ['README.md', 'MIGRATION.md']) {
+    const blocks = fences(readFileSync(join(installed, doc), 'utf8'));
+    blocks.forEach(({ language, body }, i) => {
+      assert.ok(LANGUAGES.has(language), `${doc}: block ${i + 1} is marked "${language}"; use ts, text or bash`);
+      if (language !== 'ts') return;
+      const example = { name: `${doc.replace('.md', '')}-${i + 1}`, source: body };
+      if (doc === 'README.md') {
+        assert.equal(blocks[i + 1]?.language, 'text', `README.md: example ${i + 1} is not followed by its output`);
+        example.output = blocks[i + 1].body;
+      }
+      examples.push(example);
+    });
+  }
+  const runnable = examples.filter((example) => example.output !== undefined);
+  assert.ok(runnable.length > 0, 'README.md has examples');
+
+  writeFileSync(join(dir, 'package.json'), '{}');
+  for (const { name, source } of examples) writeFileSync(join(dir, `${name}.mts`), source);
+  const compilerOptions = {
+    module: 'nodenext',
+    strict: true,
+    target: 'es2022',
+    lib: ['es2022'],
+    types: ['node'],
+    typeRoots: [join(root, 'node_modules', '@types')],
+    skipLibCheck: true,
+  };
+  writeFileSync(
+    join(dir, 'tsconfig.json'),
+    JSON.stringify({ compilerOptions, files: examples.map(({ name }) => `${name}.mts`) }),
+  );
+  let diagnostics = '';
+  try {
+    execFileSync(process.execPath, [tsc, '-p', dir], { encoding: 'utf8' });
+  } catch (error) {
+    diagnostics = error.stdout;
+  }
+  assert.equal(diagnostics, '', 'the examples compile against the packed package exactly as written');
+
+  const run = ({ name }) => spawnSync(process.execPath, [join(dir, `${name}.mjs`)], { cwd: dir, encoding: 'utf8' });
+
+  copyFileSync(join(root, PROOF), join(dir, 'hello-world.txt.ots'));
+  writeFileSync(join(dir, 'hello-world.txt'), 'Hello World!\n');
+  for (const example of runnable) {
+    const { status, stdout, stderr } = run(example);
+    assert.equal(status, 0, `${example.name} runs: ${stderr}`);
+    assert.equal(stdout, example.output, `${example.name} prints what the README says`);
+  }
+
+  writeFileSync(join(dir, 'hello-world.txt'), 'Another document\n');
+  const readers = runnable.filter(({ source }) => source.includes("readFileSync('hello-world.txt')"));
+  assert.ok(readers.length > 0, 'an example checks the document against its proof');
+  for (const example of readers) {
+    assert.notEqual(run(example).status, 0, `${example.name} fails when the document is not the stamped one`);
+  }
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+
+console.log('readme smoke ok');

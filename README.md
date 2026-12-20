@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/logo.png" alt="OTSkit Core" width="400" />
+  <img src="https://raw.githubusercontent.com/OTSkit/OTSkit-core/main/.github/assets/logo.png" alt="OTSkit Core" width="400" />
 </p>
 
 # @otskit/core
@@ -14,26 +14,29 @@
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=OTSkit_OTSkit-core&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=OTSkit_OTSkit-core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-OpenTimestamps core library — TypeScript, zero-dependency, fail-closed.
+The OpenTimestamps proof format in TypeScript: read and write `.ots` files, build and merge
+proof trees, and check their attestations against block headers. No runtime dependencies and
+no network access.
 
-The next generation of [`@alexalves87/opentimestamps`](https://www.npmjs.com/package/@alexalves87/opentimestamps), rewritten from the ground up with TypeScript 6 strict mode, zero external dependencies, and a fail-closed security posture.
+The next generation of [`@alexalves87/opentimestamps`](https://www.npmjs.com/package/@alexalves87/opentimestamps), rewritten from the protocol.
 
 > This is an independent implementation of the OpenTimestamps protocol. It is not affiliated with, endorsed by, or maintained by the OpenTimestamps project.
 
----
+## What it does, and what it leaves to you
 
-## What is OpenTimestamps?
+[OpenTimestamps](https://opentimestamps.org) proves that a file existed before a point in
+time, by linking its hash to a block of a blockchain. The proof travels in a small `.ots` file.
 
-[OpenTimestamps](https://opentimestamps.org) is an open standard for decentralized timestamp proofs. It lets you prove that a document existed at a specific point in time by anchoring its cryptographic hash into the Bitcoin (or Litecoin) blockchain. The proof is stored in a compact `.ots` file — no trusted third party required for verification, ever.
+`@otskit/core` is the part that needs no network:
 
-## Features
+- **Reads and writes** `.ots` files and the bare trees a calendar server answers with.
+- **Builds** proof trees: operations, attestations, Merkle trees over many files, merging.
+- **Checks** an attestation against a block header that your application supplies.
 
-- **Zero dependencies** — pure TypeScript implementation, no npm supply chain risk
-- **Fail-closed by design** — strict input validation; rejects `ArrayBuffer`, `Buffer`, and any malformed input by default
-- **TypeScript-first** — full type declarations, TypeScript 6 strict mode, one ESM build that `import` and `require()` both load
-- **Complete protocol** — create, serialize, deserialize, merge, and verify timestamps
-- **Merkle tree support** — batch-timestamp thousands of documents in a single blockchain transaction
-- **Pure crypto** — built-in SHA1, SHA256, and RIPEMD-160 with no native bindings
+It does **not** contact calendar servers, so it cannot stamp a file or upgrade a pending proof
+by itself, and it does not fetch block headers. For those, use
+[`@otskit/client`](https://www.npmjs.com/package/@otskit/client), which is built on this
+package, or bring your own network code.
 
 ## Installation
 
@@ -41,202 +44,325 @@ The next generation of [`@alexalves87/opentimestamps`](https://www.npmjs.com/pac
 npm install @otskit/core
 ```
 
-Requires Node.js ≥ 22.12. Tested on Node.js 22, 24 and 26.
+- Node.js ≥ 22.12 (tested on 22, 24 and 26). No runtime dependencies.
+- One ESM build. `import` and `require()` both load it; see [Module format](#module-format).
+- Coming from 0.x? Read the [migration guide](https://github.com/OTSkit/OTSkit-core/blob/main/MIGRATION.md).
 
----
+## Examples
 
-> **Note on confirmation times:** After submitting a timestamp, the `.ots` proof starts as `pending` — it references a calendar server but has no blockchain attestation yet. Bitcoin confirmations typically arrive within **~60 minutes**, but can take **several hours** during network congestion. A pending proof is not a failed proof.
+The examples use the [`hello-world.txt`](https://github.com/opentimestamps/opentimestamps-client/tree/master/examples)
+example of the OpenTimestamps project and its proof. They are compiled and run on every
+change, and the output shown is what they print.
 
----
+### Read a proof
 
-## Quick Start
-
-### Timestamp a file
-
-```typescript
-import { DetachedTimestampFile, OpSHA256, makePending } from '@otskit/core';
-import { readFileSync, writeFileSync } from 'node:fs';
-
-// Hash your file and wrap it in a detached timestamp
-const fileContent = new Uint8Array(readFileSync('document.pdf'));
-const dtf = DetachedTimestampFile.fromBytes(new OpSHA256(), fileContent);
-
-// Register with an OpenTimestamps calendar (pending — will be upgraded to Bitcoin)
-dtf.timestamp.addAttestation(
-  makePending('https://alice.btc.calendar.opentimestamps.org'),
-);
-
-// Save the .ots proof file alongside the original document
-writeFileSync('document.pdf.ots', dtf.serializeToBytes());
-```
-
-### Read a .ots file
-
-```typescript
+```ts
 import { DetachedTimestampFile } from '@otskit/core';
 import { readFileSync } from 'node:fs';
 
-const otsBytes = new Uint8Array(readFileSync('document.pdf.ots'));
-const dtf = DetachedTimestampFile.deserialize(otsBytes);
+const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
 
-console.log('Hash algorithm:', dtf.fileHashOp.tagName);
-console.log('File digest:   ', Buffer.from(dtf.fileDigest()).toString('hex'));
-console.log('Sealed:        ', dtf.timestamp.hasBitcoinAttestation());
-console.log('Attestations:  ', dtf.timestamp.getAttestations());
-```
+const proof = DetachedTimestampFile.deserialize(readFileSync('hello-world.txt.ots'));
+console.log(`File hash: ${proof.fileHashOp.tagName} ${hex(proof.fileDigest())}`);
 
-### Verify against a Bitcoin block header
-
-```typescript
-import { DetachedTimestampFile, verifyAgainstBlockheader } from '@otskit/core';
-import { readFileSync } from 'node:fs';
-
-const dtf = DetachedTimestampFile.deserialize(
-  new Uint8Array(readFileSync('document.pdf.ots')),
-);
-
-// Retrieve the block header from a full node or trusted block explorer
-for (const { msg, attestation } of dtf.timestamp.allAttestations()) {
-  if (attestation.kind === 'bitcoin') {
-    verifyAgainstBlockheader(msg, blockHeader); // throws VerificationError if invalid
-    console.log(`Verified at Bitcoin block height ${attestation.height}`);
+for (const { msg, attestation } of proof.timestamp.allAttestations()) {
+  switch (attestation.kind) {
+    case 'bitcoin':
+    case 'litecoin':
+      console.log(`Claims ${attestation.kind} block ${attestation.height}, merkle root ${hex(msg)}`);
+      break;
+    case 'pending':
+      console.log(`Pending at ${attestation.uri}`);
+      break;
+    default:
+      console.log(`Attestation this version does not know, tag ${hex(attestation.tag)}`);
   }
 }
 ```
 
-### Batch-timestamp with a Merkle tree
-
-Anchor thousands of documents in a single blockchain transaction:
-
-```typescript
-import { DetachedTimestampFile, OpSHA256, makeMerkleTree, makePending } from '@otskit/core';
-import { readFileSync, writeFileSync } from 'node:fs';
-
-const files = ['a.pdf', 'b.pdf', 'c.pdf'];
-const op = new OpSHA256();
-
-const dtfs = files.map(f =>
-  DetachedTimestampFile.fromBytes(op, new Uint8Array(readFileSync(f))),
-);
-
-// One Merkle root covers all documents — one calendar call, one blockchain entry
-const root = makeMerkleTree(dtfs.map(d => d.timestamp));
-root.addAttestation(makePending('https://alice.btc.calendar.opentimestamps.org'));
-
-// Each .ots file carries its own path to the shared root
-files.forEach((f, i) => writeFileSync(`${f}.ots`, dtfs[i]!.serializeToBytes()));
+```text
+File hash: sha256 03ba204e50d126e4674c005e04d82e84c21366780af1f43bd54a37816b6ab340
+Claims bitcoin block 358391, merkle root 007ee445d23ad061af4a36b809501fab1ac4f2d7e7a739817dd0cbb7ec661b8a
 ```
 
----
+Reading a proof verifies nothing: the attestation is a claim until you check it against the
+block it names.
 
-## API Reference
+### Verify a proof
+
+Three steps, and the library does the first and the last. The middle one is yours: getting
+the header of the block from a source you trust.
+
+```ts
+import { DetachedTimestampFile, verifyAgainstBlockheader } from '@otskit/core';
+import { readFileSync } from 'node:fs';
+
+const content = readFileSync('hello-world.txt');
+const proof = DetachedTimestampFile.deserialize(readFileSync('hello-world.txt.ots'));
+
+// 1. The proof must be about this file.
+const digest = proof.fileHashOp.call(content);
+if (!Buffer.from(digest).equals(proof.fileDigest())) {
+  throw new Error('This proof is for another file');
+}
+
+// 2. Block headers, by height, from your own node or an explorer you trust. These are the
+//    `merkleroot` and `time` that `bitcoin-cli getblockheader` prints for block 358391.
+const headers = new Map([
+  [358391, { merkleroot: '8a1b66ecb7cbd07d8139a7e7d7f2c41aab1f5009b8364aaf61d03ad245e47e00', time: 1432827678 }],
+]);
+
+// 3. The attestation must lead to the merkle root of the block it names.
+for (const { msg, attestation } of proof.timestamp.allAttestations()) {
+  if (attestation.kind !== 'bitcoin') continue;
+  const header = headers.get(attestation.height);
+  if (header === undefined) continue;
+  const time = verifyAgainstBlockheader(msg, header); // throws VerificationError on a mismatch
+  console.log(`Existed before ${new Date(time * 1000).toISOString()} (Bitcoin block ${attestation.height})`);
+}
+```
+
+```text
+Existed before 2015-05-28T15:41:18.000Z (Bitcoin block 358391)
+```
+
+A proof with no Bitcoin attestation prints nothing here: it is pending, not verified.
+`verifyAgainstRawHeader` does the same with the 80 raw bytes of a header. Neither checks
+proof of work or that the block is in the best chain: that is what trusting the source of the
+header means. See [where the guarantee ends](https://github.com/OTSkit/OTSkit-core/blob/main/SECURITY.md#where-the-guarantee-ends).
+
+### Build proofs for many files
+
+One Merkle tree gives every file its own path to a single root, so one calendar request
+covers them all. This example builds the tree and merges a calendar answer; the request
+itself is not part of this package, so the answer is made up locally.
+
+```ts
+import { DetachedTimestampFile, OpAppend, OpSHA256, Timestamp, makeMerkleTree, makePending } from '@otskit/core';
+
+const contents = ['first file', 'second file', 'third file'].map((text) => new TextEncoder().encode(text));
+const files = contents.map((content) => DetachedTimestampFile.fromBytes(new OpSHA256(), content));
+
+// The leaves are changed in place: each one gains the branches that lead to the root.
+const root = makeMerkleTree(files.map((file) => file.timestamp));
+
+// A client would now send `root.msg` to a calendar, which answers with a bare tree:
+// operations on that message, ending in a pending attestation. A stand-in for that answer:
+const calendar = new Timestamp(root.msg);
+calendar
+  .add(new OpAppend(Uint8Array.of(1, 2, 3)))
+  .add(new OpSHA256())
+  .addAttestation(makePending('https://calendar.example'));
+const answer: Uint8Array = calendar.serializeToBytes();
+
+// A bare tree does not carry the message it starts from, so reading it needs that message.
+root.merge(Timestamp.deserialize(answer, root.msg));
+
+for (const file of files) {
+  const kinds = file.timestamp.getAttestations().map((attestation) => attestation.kind);
+  console.log(`${file.serializeToBytes().length} bytes, attestations: ${kinds.join(', ')}`);
+}
+```
+
+```text
+176 bytes, attestations: pending
+176 bytes, attestations: pending
+141 bytes, attestations: pending
+```
+
+### Handle errors
+
+```ts
+import { DeserializationError, DetachedTimestampFile, OtsError } from '@otskit/core';
+
+try {
+  DetachedTimestampFile.deserialize(new TextEncoder().encode('This text is long enough, but it is not a proof'));
+} catch (error) {
+  if (!(error instanceof OtsError)) throw error;
+  console.log(error.code, error instanceof DeserializationError);
+}
+```
+
+```text
+OTS_BAD_MAGIC true
+```
+
+## API
+
+The complete, typed reference is the declaration file:
+[`api/index.d.ts`](https://github.com/OTSkit/OTSkit-core/blob/main/api/index.d.ts) in the
+repository, `dist/index.d.ts` in the installed package. Everything is imported from
+`@otskit/core`; there are no subpaths.
+
+Bytes are always `Uint8Array` (a Node.js `Buffer` is one; an `ArrayBuffer` or an array is
+refused). Bytes you pass in are copied, and bytes you get back are copies.
 
 ### `DetachedTimestampFile`
 
-Immutable wrapper for a `.ots` proof file.
+A `.ots` file: the hash of the stamped file and the proof tree. The object is frozen; its
+`.timestamp` is a live tree that can grow.
 
 | Member | Description |
 |--------|-------------|
-| `DetachedTimestampFile.fromBytes(op, content)` | Create from raw file bytes |
-| `DetachedTimestampFile.fromHash(op, digest, options?)` | Create from a pre-computed digest. SHA-1 and RIPEMD-160 need `{ allowWeakHashForLegacyInterop: true }` |
-| `DetachedTimestampFile.deserialize(bytes)` | Parse a `.ots` file (`Uint8Array` only — fail-closed) |
-| `.serializeToBytes()` | Serialize back to `.ots` bytes |
-| `.fileDigest()` | The file's hash as `Uint8Array` (defensive copy) |
-| `.fileHashOp` | The `CryptOp` used to hash the file |
+| `DetachedTimestampFile.deserialize(bytes)` | Read a `.ots` file |
+| `DetachedTimestampFile.fromBytes(op, content, options?)` | Start a proof by hashing the content of a file |
+| `DetachedTimestampFile.fromHash(op, digest, options?)` | Start a proof from a digest you already have |
+| `new DetachedTimestampFile(op, timestamp, options?)` | Wrap an existing tree |
+| `.serializeToBytes()` | The `.ots` file as bytes |
+| `.fileDigest()` | The hash of the stamped file |
+| `.fileHashOp` | The operation that hashed the file: a `FileHashOp` |
 | `.timestamp` | The root `Timestamp` of the proof tree |
+| `.equals(other)` | Same file hash and same tree |
+
+`FileHashOp` is `OpSHA256`, `OpSHA1` or `OpRIPEMD160`. Reading a file accepts the three.
+Creating a new proof with SHA-1 or RIPEMD-160 needs `options` (a `WeakHashOptions`) set to
+`{ allowWeakHashForLegacyInterop: true }`.
 
 ### `Timestamp`
 
-A node in the proof tree. Each node holds a digest (`msg`), direct attestations, and operation branches leading to sub-timestamps.
+A node of the proof tree: a message, the attestations made directly on it, and branches.
+Each `Branch` is `{ op, stamp }`: an operation applied to the message, and the node of the result.
 
 | Member | Description |
 |--------|-------------|
-| `new Timestamp(msg)` | Create a new leaf node |
-| `.add(op)` | Apply an operation and return (or reuse) the sub-timestamp |
-| `.merge(other)` | Absorb attestations and branches from another timestamp with the same `msg` |
-| `.attestations` | Direct seals on this node, as a read-only array |
-| `.addAttestation(att)` | Add a seal to this node |
-| `.getDigest()` | Defensive copy of `msg` |
-| `.getAttestations()` | All attestations anywhere in the tree |
-| `.allAttestations()` | All `{ msg, attestation }` pairs in the tree |
-| `.hasBitcoinAttestation()` | `true` if a Bitcoin attestation is present. Presence only, no cryptography |
-| `.allTips()` | The leaf digests (nodes with no operations) |
-| `.equals(other)` | Deep structural equality |
+| `new Timestamp(msg)` | A node with no attestations and no branches |
+| `Timestamp.deserialize(bytes, initialMsg)` | Read a bare tree, such as a calendar answer. The bytes do not include the message, so you supply it |
+| `.serializeToBytes()` | The bare tree as bytes, without the message |
+| `.msg` / `.getDigest()` | The message of this node |
+| `.attestations` | The attestations on this node |
+| `.branches` | The branches of this node |
+| `.add(op)` | Apply an operation; returns the node of the result (the existing one if the branch is already there) |
+| `.addAttestation(attestation)` | Add an attestation to this node. Validated; a repeated one is not added twice |
+| `.merge(other)` | Take in the attestations and branches of another tree with the same message |
+| `.allAttestations()` | Every `{ msg, attestation }` pair in the tree |
+| `.getAttestations()` | Every attestation in the tree |
+| `.hasBitcoinAttestation()` | Whether the tree holds a Bitcoin attestation. Presence only: it verifies nothing, and it is `false` for a Litecoin-only proof |
+| `.allTips()` | The messages of the leaves |
+| `.equals(other)` | Same message, attestations and branches, all the way down |
 
 ### Operations
 
-All operations extend `Op` and are serializable. Binary ops (`OpAppend`, `OpPrepend`) take a `Uint8Array` argument in their constructor.
+The eight operations of the format, all immutable. `Op` is their common type, exported as a
+type only: there is no base class to extend, and a tree refuses any other object.
 
 | Class | Tag | Description |
 |-------|-----|-------------|
-| `OpSHA256` | `0x08` | SHA-256 hash |
-| `OpSHA1` | `0x02` | SHA-1 hash |
-| `OpRIPEMD160` | `0x03` | RIPEMD-160 hash |
-| `OpKECCAK256` | `0x67` | Keccak-256 hash (original Keccak, as in Ethereum; not SHA3-256). Tree operation only: not accepted as the file hash |
-| `OpAppend(suffix)` | `0xf0` | Append bytes |
-| `OpPrepend(prefix)` | `0xf1` | Prepend bytes |
-| `OpReverse` | `0xf2` | Reverse byte order |
-| `OpHexlify` | `0xf3` | Encode to ASCII hex |
+| `OpSHA256` | `0x08` | SHA-256 |
+| `OpSHA1` | `0x02` | SHA-1 |
+| `OpRIPEMD160` | `0x03` | RIPEMD-160 |
+| `OpKECCAK256` | `0x67` | Keccak-256 (the original, as in Ethereum; not SHA3-256). A tree operation only, not a file hash |
+| `OpAppend(bytes)` | `0xf0` | Append 1 to 4096 bytes |
+| `OpPrepend(bytes)` | `0xf1` | Prepend 1 to 4096 bytes |
+| `OpReverse` | `0xf2` | Reverse the bytes |
+| `OpHexlify` | `0xf3` | Encode as ASCII hex |
+
+Every operation has `.tag`, `.tagName`, `.call(msg)` and `.equals(other)`; `OpAppend` and
+`OpPrepend` also have `.arg`. Messages and results are limited to 4096 bytes.
 
 ### Attestations
 
+An `Attestation` is a plain object told apart by `kind`: `PendingAttestation`,
+`BitcoinAttestation`, `LitecoinAttestation` or `UnknownAttestation`.
+
 | Function | Description |
 |----------|-------------|
-| `makePending(uri)` | Pending calendar attestation — proof not yet upgraded to blockchain |
-| `makeBitcoin(height)` | Bitcoin blockchain attestation at block `height` |
-| `makeLitecoin(height)` | Litecoin blockchain attestation at block `height` |
-| `verifyAgainstBlockheader(digest, header)` | Verify a 32-byte digest against a block's Merkle root — throws `VerificationError` on failure |
+| `makePending(uri)` | A calendar has the message and will attest it later. Creating one contacts nobody |
+| `makeBitcoin(height)` | The message is the merkle root of the Bitcoin block at `height` |
+| `makeLitecoin(height)` | The same, on Litecoin |
+| `makeUnknown(tag, payload)` | An attestation of a kind this version does not know, kept byte for byte |
 
 ### Merkle tree
 
 | Function | Description |
 |----------|-------------|
-| `makeMerkleTree(timestamps)` | Build a Merkle-Mountain-Range from an array of timestamps. Returns the root. Throws `EmptyMerkleTreeError` on empty input. |
+| `makeMerkleTree(timestamps)` | Join timestamps under one root and return it. The timestamps passed in gain the branches that lead to the root |
 
-### Serialization contexts
-
-For low-level binary I/O following the OpenTimestamps wire format (LEB128 varints, length-prefixed bytes):
-
-| Class | Description |
-|-------|-------------|
-| `StreamSerializationContext` | Write binary data; call `.getOutput()` for the result |
-| `StreamDeserializationContext` | Read binary data with bounds checking and EOF enforcement |
-
-### Utilities
+### Verification
 
 | Function | Description |
 |----------|-------------|
-| `hexToBytes(hex)` | Hex string → `Uint8Array` |
-| `bytesToHex(bytes)` | `Uint8Array` → lowercase hex string |
-| `textToBytes(text)` | UTF-8 string → `Uint8Array` |
-| `bytesToText(bytes)` | `Uint8Array` → UTF-8 string (throws on invalid sequences) |
-| `randBytes(n)` | Cryptographically secure random bytes via `crypto.getRandomValues` — throws if unavailable |
+| `verifyAgainstBlockheader(digest, header)` | Check the message of an attestation against a `BlockHeader`: `{ merkleroot, time }` as a node or an explorer prints them (hex in display order). Returns `time` |
+| `verifyAgainstRawHeader(digest, rawHeader)` | The same against the 80 raw bytes of a header. Returns its time |
+
+Both throw `VerificationError` on any mismatch. `digest` is the `msg` that
+`allAttestations()` gives, untouched.
 
 ### Errors
 
-All error classes extend `Error` and are exported by name for precise `catch` handling.
+The package exports three classes to catch by: `OtsError` (the base of all of them),
+`DeserializationError` (the bytes are not a valid proof) and `VerificationError`. Everything
+else is told apart by `error.code`, an `OtsErrorCode`. The code is the contract; `message` is
+for people and may change in any release.
 
-| Category | Error classes |
-|----------|--------------|
-| Deserialization | `DeserializationError`, `BadMagicError`, `TruncatedStreamError`, `OversizedDataError`, `VaruintOverflowError`, `TrailingGarbageError`, `UnknownOperationError`, `InvalidUriError`, `UnsupportedVersionError` |
-| Operation | `OpExecutionError`, `MessageTooLongError`, `ResultTooLongError` |
-| Verification | `VerificationError` |
-| Tree | `EmptyTimestampError`, `MergeError`, `EmptyMerkleTreeError` |
+| Code | Meaning |
+|------|---------|
+| `OTS_MALFORMED_DATA` | The bytes break a rule of the format not listed below |
+| `OTS_BAD_MAGIC` | The file does not start with the `.ots` header |
+| `OTS_TRUNCATED_STREAM` | The bytes end too soon |
+| `OTS_TRAILING_GARBAGE` | Bytes are left over after the proof |
+| `OTS_UNSUPPORTED_VERSION` | The file declares a version other than 1 |
+| `OTS_UNKNOWN_OPERATION` | An operation tag that is not one of the eight |
+| `OTS_DATA_TOO_LONG` | A field is longer than the format allows |
+| `OTS_DATA_TOO_SHORT` | A field is shorter than the format allows |
+| `OTS_VARUINT_OVERFLOW` | A number in the file is too large |
+| `OTS_INVALID_URI` | The URI of a pending attestation is empty, too long or has forbidden characters |
+| `OTS_TREE_TOO_DEEP` | More than 255 operations in a row, in a file or in a tree in memory |
+| `OTS_OP_EXECUTION_FAILED` | An operation could not be applied |
+| `OTS_MESSAGE_TOO_LONG` | The message of an operation exceeds 4096 bytes |
+| `OTS_RESULT_TOO_LONG` | The result of an operation exceeds 4096 bytes |
+| `OTS_VERIFICATION_FAILED` | The digest is not the merkle root of the header, or the header is not valid |
+| `OTS_EMPTY_TIMESTAMP` | A node with no attestations and no branches cannot be written |
+| `OTS_MERGE_FAILED` | The two timestamps do not have the same message |
+| `OTS_TIMESTAMP_CYCLE` | A branch would lead back to one of its own ancestors |
+| `OTS_EMPTY_MERKLE_TREE` | `makeMerkleTree` got an empty list |
+| `OTS_WEAK_HASH` | A new proof with SHA-1 or RIPEMD-160 without the explicit option |
+| `OTS_INVALID_ARGUMENT` | An argument of the wrong type. Thrown as a native `TypeError` |
+| `OTS_OUT_OF_RANGE` | A number out of range. Thrown as a native `RangeError` |
+| `OTS_INTERNAL_ERROR` | A bug in this library. Thrown as a native `Error` |
 
----
+The last three report a wrong call, not a wrong file, and are not an `OtsError`: read
+`.code` on whatever you catch.
+
+## Behaviour to rely on
+
+- **Writing is deterministic, reading is tolerant.** A proof written by another tool can come
+  back with different bytes after reading and writing it here: same proof, canonical order
+  and minimal number encoding. If you identify a `.ots` file by its hash, keep the original bytes.
+- **Depth.** A path holds at most 255 operations in a row, when reading and when writing.
+- **Shared nodes.** A node that several branches reach is written once per path.
+- **Stability.** The exported names, their signatures and the meaning of each error code
+  follow [semantic versioning](https://semver.org). A minor version may add error codes and
+  attestation kinds, so keep a `default` branch when you switch on `code` or `kind`.
+- **One copy.** `instanceof` works between `import` and `require()`. Two installed copies of
+  the package are different classes; `error.code` works across them.
+
+## Module format
+
+The package is ESM only, and CommonJS code can still `require()` it:
+
+| Consumer | Needs |
+|----------|-------|
+| ES modules, bundlers | Nothing |
+| CommonJS on Node.js | Nothing (Node.js 22.12 prints an experimental warning until 22.13) |
+| TypeScript compiling to CommonJS | `module: "nodenext"` with TypeScript ≥ 5.8, or `module: "node20"` with ≥ 5.9. With `node16`, use `await import()` |
+| Jest in CommonJS mode | Node.js ≥ 24.9 and `NODE_OPTIONS=--experimental-vm-modules` |
 
 ## Contributing
 
 ```bash
 git clone https://github.com/OTSkit/OTSkit-core.git
 cd OTSkit-core
-npm install
-npm test           # run the full test suite
-npm run build      # ESM + TypeScript declarations
-npm run coverage   # test coverage report
+npm ci
+npm test            # the test suite
+npm run coverage    # the suite with coverage (100 % required)
+npm run typecheck && npm run lint && npm run format:check
+npm run build && npm run api:check
 ```
 
-All contributions must preserve the fail-closed philosophy: strict input validation at every boundary, no silent failures, no implicit type coercion.
+`api:check` compares the built declarations with the approved copy in `api/index.d.ts`. A
+change to the public API is made on purpose: `npm run api:update`, and review the diff.
+
+Report bugs and ask questions in the [issue tracker](https://github.com/OTSkit/OTSkit-core/issues).
 
 ## Security
 
