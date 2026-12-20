@@ -100,8 +100,9 @@ import { readFileSync } from 'node:fs';
 const content = readFileSync('hello-world.txt');
 const proof = DetachedTimestampFile.deserialize(readFileSync('hello-world.txt.ots'));
 
-// 1. The proof must be about this file.
-const digest = proof.fileHashOp.call(content);
+// 1. The proof must be about this file: hash the whole content the way the proof did.
+//    (`fileHashOp.call` would not do: an operation takes at most 4096 bytes.)
+const digest = DetachedTimestampFile.fromBytes(proof.fileHashOp, content).fileDigest();
 if (!Buffer.from(digest).equals(proof.fileDigest())) {
   throw new Error('This proof is for another file');
 }
@@ -127,6 +128,8 @@ Existed before 2015-05-28T15:41:18.000Z (Bitcoin block 358391)
 ```
 
 A proof with no Bitcoin attestation prints nothing here: it is pending, not verified.
+An old proof whose file was hashed with SHA-1 or RIPEMD-160 is refused at step 1 with
+`OTS_WEAK_HASH`, unless you pass `{ allowWeakHashForLegacyInterop: true }` to `fromBytes`.
 `verifyAgainstRawHeader` does the same with the 80 raw bytes of a header. Neither checks
 proof of work or that the block is in the best chain: that is what trusting the source of the
 header means. See [where the guarantee ends](https://github.com/OTSkit/OTSkit-core/blob/main/SECURITY.md#where-the-guarantee-ends).

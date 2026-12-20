@@ -28,6 +28,7 @@ The stream contexts are gone. Files and trees are read from bytes and written to
 | `new StreamDeserializationContext(bytes)` + `Timestamp.deserialize(ctx, msg)` | `Timestamp.deserialize(bytes, msg)` |
 | `timestamp.serialize(ctx)` + `ctx.getOutput()` | `timestamp.serializeToBytes()` |
 | `DetachedTimestampFile.fromBytesWithHashOp(op, content, options)` | `DetachedTimestampFile.fromBytes(op, content, options)` |
+| `op.hashFile(content)`: the hash of a whole file | `DetachedTimestampFile.fromBytes(op, content, options).fileDigest()` |
 
 ```ts
 import { DetachedTimestampFile, OpSHA256, Timestamp, makePending } from '@otskit/core';

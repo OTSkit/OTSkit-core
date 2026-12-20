@@ -5,7 +5,7 @@
 // of its own: nothing is added, so an example that forgets an import or a variable fails.
 // Each README example is then run next to `hello-world.txt` and its real proof, and what it
 // prints must be the ```text block that follows it in the README. The examples that read the
-// document must fail when the document is a different one.
+// document must fail when the document is a different one, and take one of any length.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -81,12 +81,35 @@ try {
     assert.equal(stdout, example.output, `${example.name} prints what the README says`);
   }
 
-  writeFileSync(join(dir, 'hello-world.txt'), 'Another document\n');
   const readers = runnable.filter(({ source }) => source.includes("readFileSync('hello-world.txt')"));
   assert.ok(readers.length > 0, 'an example checks the document against its proof');
+  const refusesAnotherDocument = (why) => {
+    for (const example of readers) {
+      const { status, stderr } = run(example);
+      assert.notEqual(status, 0, `${example.name} fails when the document is not the stamped one (${why})`);
+      assert.match(stderr, /This proof is for another file/, `${example.name} says why it failed (${why})`);
+    }
+  };
+  writeFileSync(join(dir, 'hello-world.txt'), 'Another document\n');
+  refusesAnotherDocument('a short document');
+
+  // A document longer than one operation may take (4096 bytes): the examples are about whole
+  // files, so they must accept it when the proof is about it and refuse it when it is not.
+  const { DetachedTimestampFile, OpSHA256, makePending } = await import(join(installed, 'dist', 'index.js'));
+  const long = new Uint8Array(4097).fill(0x41);
+  const proofOfLong = DetachedTimestampFile.fromBytes(new OpSHA256(), long);
+  proofOfLong.timestamp.addAttestation(makePending('https://calendar.example'));
+  writeFileSync(join(dir, 'hello-world.txt.ots'), proofOfLong.serializeToBytes());
+  writeFileSync(join(dir, 'hello-world.txt'), long);
   for (const example of readers) {
-    assert.notEqual(run(example).status, 0, `${example.name} fails when the document is not the stamped one`);
+    const { status, stderr } = run(example);
+    assert.equal(status, 0, `${example.name} accepts a document of ${long.length} bytes: ${stderr}`);
   }
+  writeFileSync(
+    join(dir, 'hello-world.txt'),
+    long.map(() => 0x42),
+  );
+  refusesAnotherDocument('a long document');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
