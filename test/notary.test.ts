@@ -195,6 +195,14 @@ describe('block height limit (A4)', () => {
     expect(() => makeLitecoin(2 ** 32)).toThrow(RangeError);
   });
 
+  it('a height that cannot be turned into text is still refused with the range code', () => {
+    const height = Symbol('height') as unknown as number;
+    const refused = expect.objectContaining({ name: 'RangeError', code: 'OTS_OUT_OF_RANGE' });
+    expect(() => makeBitcoin(height)).toThrow(refused);
+    expect(() => makeLitecoin(height)).toThrow(refused);
+    expect(() => parseAttestation({ ...makeBitcoin(1), height })).toThrow(refused);
+  });
+
   it('an attestation built by hand with a height above the limit is not written', () => {
     const tag = makeBitcoin(0).tag;
     const sc = new StreamSerializationContext();

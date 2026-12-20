@@ -83,7 +83,7 @@ function readHeight(ctx: StreamDeserializationContext): number {
 function checkHeight(height: number): void {
   if (!Number.isInteger(height) || height < 0 || height > MAX_HEIGHT) {
     throw coded(
-      new RangeError(`block height must be an integer from 0 to ${MAX_HEIGHT}; got ${height}`),
+      new RangeError(`block height must be an integer from 0 to ${MAX_HEIGHT}; got ${String(height)}`),
       'OTS_OUT_OF_RANGE',
     );
   }
