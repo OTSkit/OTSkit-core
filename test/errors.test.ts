@@ -61,6 +61,7 @@ const CLASSES = [
   ['VerificationError', 'OTS_VERIFICATION_FAILED', 'OtsError'],
   ['EmptyTimestampError', 'OTS_EMPTY_TIMESTAMP', 'OtsError'],
   ['MergeError', 'OTS_MERGE_FAILED', 'OtsError'],
+  ['TimestampCycleError', 'OTS_TIMESTAMP_CYCLE', 'OtsError'],
   ['EmptyMerkleTreeError', 'OTS_EMPTY_MERKLE_TREE', 'OtsError'],
   ['WeakHashError', 'OTS_WEAK_HASH', 'OtsError'],
 ] as const;

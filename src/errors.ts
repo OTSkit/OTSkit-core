@@ -28,6 +28,7 @@ export type OtsErrorCode =
   | 'OTS_VERIFICATION_FAILED'
   | 'OTS_EMPTY_TIMESTAMP'
   | 'OTS_MERGE_FAILED'
+  | 'OTS_TIMESTAMP_CYCLE'
   | 'OTS_EMPTY_MERKLE_TREE'
   | 'OTS_WEAK_HASH'
   | 'OTS_INVALID_ARGUMENT'
@@ -154,6 +155,12 @@ export class EmptyTimestampError extends OtsError {
 export class MergeError extends OtsError {
   override readonly name = 'MergeError';
   override readonly code = 'OTS_MERGE_FAILED';
+}
+
+/** A branch would point at one of its own ancestors: the tree would never end. */
+export class TimestampCycleError extends OtsError {
+  override readonly name = 'TimestampCycleError';
+  override readonly code = 'OTS_TIMESTAMP_CYCLE';
 }
 
 /** `makeMerkleTree` received an empty list of timestamps. */

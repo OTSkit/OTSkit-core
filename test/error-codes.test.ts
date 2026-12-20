@@ -116,12 +116,6 @@ const CASES: ReadonlyArray<readonly [string, () => unknown, ErrorConstructor, st
     TypeError,
     'OTS_INVALID_ARGUMENT',
   ],
-  [
-    'addExisting with something that is not a Timestamp',
-    () => ts().addExisting(new OpSHA256(), bad({})),
-    TypeError,
-    'OTS_INVALID_ARGUMENT',
-  ],
   ['hex of odd length', () => hexToBytes('abc'), Error, 'OTS_INVALID_HEX'],
   ['hex with other characters', () => hexToBytes('zz'), Error, 'OTS_INVALID_HEX'],
   ['a negative number of random bytes', () => randBytes(-1), RangeError, 'OTS_OUT_OF_RANGE'],

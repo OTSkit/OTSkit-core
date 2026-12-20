@@ -264,7 +264,6 @@ describe('a value of the wrong type is an error with a code, never a result', ()
     ['prepend applied to nothing', () => new OpPrepend(new Uint8Array([1])).call(bad(undefined))],
     ['add with something that is not an operation', () => ts().add(bad({}))],
     ['add with null', () => ts().add(bad(null))],
-    ['addExisting with something that is not an operation', () => ts().addExisting(bad(null), ts())],
     ['a Merkle tree of something that is not an array', () => makeMerkleTree(bad(null))],
   ];
 

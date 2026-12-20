@@ -259,13 +259,13 @@ describe('Timestamp — serialize / deserialize', () => {
     expect(build([2, 1])).toEqual([0xff, 0x99, 0x01, ...btcLeaf(1), 0x99, 0x02, ...btcLeaf(2)]);
   });
 
-  it('depth under the limit (256) → OK', () => {
-    const bytes = new Uint8Array([...new Array(256).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
+  it('depth at the limit (255) → OK', () => {
+    const bytes = new Uint8Array([...new Array(255).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
     expect(() => Timestamp.deserialize(de(bytes), MSG32)).not.toThrow();
   });
 
-  it('depth over the limit (257) → TreeTooDeepError, not a size error (S1)', () => {
-    const bytes = new Uint8Array([...new Array(257).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
+  it('depth over the limit (256) → TreeTooDeepError, not a size error (S1)', () => {
+    const bytes = new Uint8Array([...new Array(256).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
     const read = () => Timestamp.deserialize(de(bytes), MSG32);
     expect(read).toThrow(TreeTooDeepError);
     expect(read).not.toThrow(OversizedDataError);
@@ -690,39 +690,6 @@ describe('Timestamp — equals', () => {
 
   it('sub-timestamp distinto → false', () => {
     expect(buildSha(1).equals(buildSha(2))).toBe(false);
-  });
-});
-
-// ─── Task 8 (Fase 5): addExisting — cross-link Merkle ────────────────────────
-
-describe('Timestamp — addExisting (cross-link Merkle)', () => {
-  it('vincula una op a un sub-timestamp existente compartiendo el objeto', () => {
-    const left = new Timestamp(new Uint8Array([0x11])); // L
-    const right = new Timestamp(new Uint8Array([0x22])); // R
-    // concat: prepend L a R → L ++ R
-    const concat = right.add(new OpPrepend(left.msg));
-    expect(Array.from(concat.msg)).toEqual([0x11, 0x22]);
-    // left: append R → debe apuntar AL MISMO objeto concat
-    const linked = left.addExisting(new OpAppend(right.msg), concat);
-    expect(linked).toBe(concat);
-    expect(left.branches.length).toBe(1);
-    expect(left.branches[0]!.stamp).toBe(concat);
-    // una attestation en concat es visible desde ambas hojas
-    concat.addAttestation(makeBitcoin(1));
-    expect(left.getAttestations().length).toBe(1);
-    expect(right.getAttestations().length).toBe(1);
-  });
-
-  it('rechaza si el resultado de la op no coincide con el msg del stamp', () => {
-    const left = new Timestamp(new Uint8Array([0x11]));
-    const wrong = new Timestamp(new Uint8Array([0x99, 0x99])); // no es L ++ R
-    expect(() => left.addExisting(new OpAppend(new Uint8Array([0x22])), wrong)).toThrow(MergeError);
-  });
-
-  it('rechaza un stamp que no es Timestamp', () => {
-    const left = new Timestamp(new Uint8Array([0x11]));
-    // @ts-expect-error deliberately invalid type
-    expect(() => left.addExisting(new OpAppend(new Uint8Array([0x22])), {})).toThrow(TypeError);
   });
 });
 

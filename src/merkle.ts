@@ -1,6 +1,6 @@
 // src/merkle.ts
 import { coded } from './coded.js';
-import { Timestamp } from './timestamp.js';
+import { Timestamp, linkBranch } from './timestamp.js';
 import { OpAppend, OpPrepend, OpSHA256 } from './ops.js';
 import { EmptyMerkleTreeError } from './errors.js';
 
@@ -19,7 +19,7 @@ export function catSha256(left: Timestamp, right: Timestamp): Timestamp {
   // right gets OpPrepend(left.msg) → concatenation node (msg = left.msg ++ right.msg)
   const concat = right.add(new OpPrepend(left.msg));
   // left gets OpAppend(right.msg) pointing at the SAME concat node (cross-link)
-  left.addExisting(new OpAppend(right.msg), concat);
+  linkBranch(left, new OpAppend(right.msg), concat);
   // SHA256 over the concatenation; this tip moves up to the next round of the tree
   return concat.add(new OpSHA256());
 }

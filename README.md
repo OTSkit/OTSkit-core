@@ -153,7 +153,6 @@ A node in the proof tree. Each node holds a digest (`msg`), direct attestations,
 |--------|-------------|
 | `new Timestamp(msg)` | Create a new leaf node |
 | `.add(op)` | Apply an operation and return (or reuse) the sub-timestamp |
-| `.addExisting(op, stamp)` | Cross-link to an existing timestamp (used internally by Merkle) |
 | `.merge(other)` | Absorb attestations and branches from another timestamp with the same `msg` |
 | `.attestations` | Direct seals on this node, as a read-only array |
 | `.addAttestation(att)` | Add a seal to this node |
