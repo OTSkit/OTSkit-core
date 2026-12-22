@@ -10,6 +10,7 @@ type Manifest = {
   module: string;
   types: string;
   sideEffects: unknown;
+  files: string[];
   exports: Record<string, Record<string, unknown>>;
   scripts: Record<string, string>;
 };
@@ -40,6 +41,16 @@ describe('package entry points', () => {
       .filter((name) => name.endsWith('.ts'))
       .filter((name) => /^(?!\/\/)(?=\S).*\bawait\b/m.test(readFileSync(new URL(name, src), 'utf8')));
     expect(awaiting).toEqual([]);
+  });
+});
+
+describe('what is published', () => {
+  it('the manifest names every file one by one, so a stray file in dist cannot get in', () => {
+    expect(manifest.files).toEqual(['dist/index.js', 'dist/index.d.ts', 'MIGRATION.md', 'SECURITY.md']);
+  });
+
+  it('packing stops when one of those files is missing: npm would publish without it', () => {
+    expect(manifest.scripts.prepack).toBe('node scripts/pack-check.mjs');
   });
 });
 

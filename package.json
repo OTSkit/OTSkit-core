@@ -20,7 +20,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/OTSkit/OTSkit-core.git"
+    "url": "git+https://github.com/OTSkit/OTSkit-core.git"
   },
   "homepage": "https://github.com/OTSkit/OTSkit-core#readme",
   "type": "module",
@@ -35,11 +35,13 @@
   },
   "sideEffects": false,
   "files": [
-    "dist",
+    "dist/index.js",
+    "dist/index.d.ts",
     "MIGRATION.md",
     "SECURITY.md"
   ],
   "scripts": {
+    "prepack": "node scripts/pack-check.mjs",
     "build": "tsup src/index.ts --format esm --dts --clean",
     "test": "vitest run",
     "test:watch": "vitest",
