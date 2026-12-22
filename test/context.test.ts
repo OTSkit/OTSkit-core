@@ -1,6 +1,7 @@
 // test/context.test.ts
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
+import { runInNewContext } from 'node:vm';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import {
   TruncatedStreamError,
@@ -350,5 +351,77 @@ describe('a reader only moves by whole bytes (B6)', () => {
         expect(ctx.counter).toBe(start);
       }),
     );
+  });
+});
+
+describe('a writer takes whole blocks of bytes (R9)', () => {
+  const NOT_BYTES = [[17], 'ab', new Uint16Array([17]), new ArrayBuffer(1), Object.create(Uint8Array.prototype)];
+
+  it.each(NOT_BYTES)('writeVarbytes refuses what is not bytes and writes no length prefix (%#)', (value) => {
+    const ctx = ser();
+    ctx.writeByte(7);
+    expect(() => ctx.writeVarbytes(value as Uint8Array)).toThrow(
+      expect.objectContaining({ name: 'TypeError', code: 'OTS_INVALID_ARGUMENT' }),
+    );
+    expect(Array.from(ctx.getOutput())).toEqual([7]);
+  });
+
+  it.each(NOT_BYTES)('writeBytes refuses what is not bytes and writes nothing (%#)', (value) => {
+    const ctx = ser();
+    ctx.writeByte(7);
+    expect(() => ctx.writeBytes(value as Uint8Array)).toThrow(
+      expect.objectContaining({ name: 'TypeError', code: 'OTS_INVALID_ARGUMENT' }),
+    );
+    expect(Array.from(ctx.getOutput())).toEqual([7]);
+  });
+
+  it('one block larger than several doublings of the buffer is written whole, after what was there', () => {
+    const block = Uint8Array.from({ length: 40_000 }, (_, i) => i % 251);
+    const ctx = ser();
+    ctx.writeByte(7);
+    ctx.writeBytes(block);
+    ctx.writeByte(9);
+    const out = ctx.getOutput();
+    expect(out.length).toBe(40_002);
+    expect(out[0]).toBe(7);
+    expect(Array.from(out.subarray(1, 40_001))).toEqual(Array.from(block));
+    expect(out[40_001]).toBe(9);
+  });
+
+  it.each([4095, 4096, 4097])(
+    'a block that ends at %i bytes keeps every byte on both sides of the first growth',
+    (total) => {
+      const ctx = ser();
+      ctx.writeBytes(new Uint8Array(total - 2).fill(1));
+      ctx.writeBytes(new Uint8Array([2, 3]));
+      ctx.writeBytes(new Uint8Array([4]));
+      const out = ctx.getOutput();
+      expect(out.length).toBe(total + 1);
+      expect(Array.from(out.subarray(total - 3))).toEqual([1, 2, 3, 4]);
+    },
+  );
+
+  it('an empty block writes nothing', () => {
+    const ctx = ser();
+    ctx.writeBytes(new Uint8Array(0));
+    expect(ctx.length).toBe(0);
+  });
+
+  it('a Buffer with an offset and bytes of another realm are written like any other bytes', () => {
+    const ctx = ser();
+    ctx.writeBytes(Buffer.from([0, 1, 2, 3, 4]).subarray(1, 4));
+    ctx.writeVarbytes(runInNewContext('new Uint8Array([5, 6])') as Uint8Array);
+    expect(Array.from(ctx.getOutput())).toEqual([1, 2, 3, 2, 5, 6]);
+  });
+
+  it('changing the block afterwards, or the output, does not change what the writer holds', () => {
+    const block = new Uint8Array([1, 2, 3]);
+    const ctx = ser();
+    ctx.writeBytes(block);
+    block[0] = 0xff;
+    const out = ctx.getOutput();
+    out[1] = 0xff;
+    expect(Array.from(ctx.getOutput())).toEqual([1, 2, 3]);
+    expect(ctx.getOutput()).not.toBe(out);
   });
 });

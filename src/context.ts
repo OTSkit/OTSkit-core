@@ -24,6 +24,12 @@ function checkLength(name: string, value: number): void {
   }
 }
 
+function checkBytes(name: string, value: Uint8Array): void {
+  if (!isBytes(value)) {
+    throw coded(new TypeError(`${name} expects a Uint8Array`), 'OTS_INVALID_ARGUMENT');
+  }
+}
+
 /** Reader for the OTS binary format. Private cursor, fail-closed. */
 export class StreamDeserializationContext {
   readonly #buffer: Uint8Array;
@@ -127,26 +133,35 @@ export class StreamSerializationContext {
   }
 
   getOutput(): Uint8Array {
-    return this.#buffer.slice(0, this.#length);
+    return new Uint8Array(this.#buffer.subarray(0, this.#length));
+  }
+
+  /** Makes room for `extra` more bytes, doubling until they fit. */
+  #reserve(extra: number): void {
+    const needed = this.#length + extra;
+    if (needed <= this.#buffer.length) return;
+    let capacity = this.#buffer.length * 2;
+    while (capacity < needed) capacity *= 2;
+    const grown = new Uint8Array(capacity);
+    grown.set(this.#buffer.subarray(0, this.#length), 0);
+    this.#buffer = grown;
   }
 
   writeByte(value: number): void {
     if (!Number.isInteger(value) || value < 0 || value > 0xff) {
       throw coded(new RangeError(`writeByte expects a byte 0..255; got ${value}`), 'OTS_OUT_OF_RANGE');
     }
-    if (this.#length >= this.#buffer.length) {
-      const grown = new Uint8Array(this.#buffer.length * 2);
-      grown.set(this.#buffer, 0);
-      this.#buffer = grown;
-    }
+    this.#reserve(1);
     this.#buffer[this.#length] = value;
     this.#length += 1;
   }
 
+  /** Copies the block in one go. */
   writeBytes(value: Uint8Array): void {
-    for (const byte of value) {
-      this.writeByte(byte);
-    }
+    checkBytes('writeBytes', value);
+    this.#reserve(value.length);
+    this.#buffer.set(value, this.#length);
+    this.#length += value.length;
   }
 
   /** Encodes a LEB128 varuint. */
@@ -163,6 +178,8 @@ export class StreamSerializationContext {
   }
 
   writeVarbytes(value: Uint8Array): void {
+    // Checked before the prefix: a refused value leaves nothing written.
+    checkBytes('writeVarbytes', value);
     this.writeVaruint(value.length);
     this.writeBytes(value);
   }

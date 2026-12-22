@@ -1,6 +1,8 @@
 // src/hashes/ripemd160.ts
 
 // RIPEMD-160, pure synchronous TypeScript. Little-endian.
+import { paddedBlocks } from './md.js';
+
 const rol = (x: number, n: number): number => (x << n) | (x >>> (32 - n));
 
 // Word order and rotations (left / right line)
@@ -42,17 +44,8 @@ export function ripemd160(msg: Uint8Array): Uint8Array {
     h3 = 0x10325476,
     h4 = 0xc3d2e1f0;
 
-  const bitLen = msg.length * 8;
-  const withOne = msg.length + 1;
-  const padded = new Uint8Array(Math.ceil((withOne + 8) / 64) * 64);
-  padded.set(msg, 0);
-  padded[msg.length] = 0x80;
-  const dv = new DataView(padded.buffer);
-  dv.setUint32(padded.length - 8, bitLen >>> 0, true);
-  dv.setUint32(padded.length - 4, Math.floor(bitLen / 2 ** 32), true);
-
   const x = new Uint32Array(16);
-  for (let off = 0; off < padded.length; off += 64) {
+  const compress = (dv: DataView, off: number): void => {
     for (let i = 0; i < 16; i++) x[i] = dv.getUint32(off + i * 4, true);
 
     let al = h0,
@@ -89,6 +82,9 @@ export function ripemd160(msg: Uint8Array): Uint8Array {
     h3 = (h4 + al + br) | 0;
     h4 = (h0 + bl + cr) | 0;
     h0 = t;
+  };
+  for (const dv of paddedBlocks(msg, true)) {
+    for (let off = 0; off < dv.byteLength; off += 64) compress(dv, off);
   }
 
   const out = new Uint8Array(20);

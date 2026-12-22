@@ -1,5 +1,7 @@
 // test/hashes/ripemd160.test.ts
+import { createHash } from 'node:crypto'; // test oracle ONLY (Node built-in); not a runtime dependency
 import { describe, it, expect } from 'vitest';
+import { BOUNDARY_LENGTHS, largestUint8ArrayMadeBy, viewInsideBuffer } from './allocations.js';
 import { ripemd160 } from '../../src/hashes/ripemd160.js';
 import { bytesToHex, textToBytes } from '../../src/utils.js';
 
@@ -44,5 +46,15 @@ describe('ripemd160', () => {
   });
   it('siempre devuelve 20 bytes', () => {
     expect(ripemd160(new Uint8Array([1, 2, 3])).length).toBe(20);
+  });
+
+  it('hashing a document does not make another copy of it (R9)', () => {
+    const document = new Uint8Array(2 ** 20);
+    expect(largestUint8ArrayMadeBy(() => ripemd160(document))).toBeLessThanOrEqual(128);
+  });
+
+  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer (R9)', (length) => {
+    const msg = viewInsideBuffer(length);
+    expect(bytesToHex(ripemd160(msg))).toBe(createHash('ripemd160').update(msg).digest('hex'));
   });
 });

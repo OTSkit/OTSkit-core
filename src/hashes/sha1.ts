@@ -1,6 +1,8 @@
 // src/hashes/sha1.ts
 
 // SHA-1 (RFC 3174), pure synchronous TypeScript.
+import { paddedBlocks } from './md.js';
+
 const rotl = (x: number, n: number): number => (x << n) | (x >>> (32 - n));
 
 export function sha1(msg: Uint8Array): Uint8Array {
@@ -10,17 +12,8 @@ export function sha1(msg: Uint8Array): Uint8Array {
     h3 = 0x10325476,
     h4 = 0xc3d2e1f0;
 
-  const bitLen = msg.length * 8;
-  const withOne = msg.length + 1;
-  const padded = new Uint8Array(Math.ceil((withOne + 8) / 64) * 64);
-  padded.set(msg, 0);
-  padded[msg.length] = 0x80;
-  const dv = new DataView(padded.buffer);
-  dv.setUint32(padded.length - 4, bitLen >>> 0, false);
-  dv.setUint32(padded.length - 8, Math.floor(bitLen / 2 ** 32), false);
-
   const w = new Uint32Array(80);
-  for (let off = 0; off < padded.length; off += 64) {
+  const compress = (dv: DataView, off: number): void => {
     for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
     for (let i = 16; i < 80; i++) w[i] = rotl(w[i - 3]! ^ w[i - 8]! ^ w[i - 14]! ^ w[i - 16]!, 1);
 
@@ -56,6 +49,9 @@ export function sha1(msg: Uint8Array): Uint8Array {
     h2 = (h2 + c) | 0;
     h3 = (h3 + d) | 0;
     h4 = (h4 + e) | 0;
+  };
+  for (const dv of paddedBlocks(msg, false)) {
+    for (let off = 0; off < dv.byteLength; off += 64) compress(dv, off);
   }
 
   const out = new Uint8Array(20);
