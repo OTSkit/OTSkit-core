@@ -8,6 +8,7 @@ import {
   VaruintOverflowError,
   BadMagicError,
   TrailingGarbageError,
+  ReadBudgetError,
 } from './errors.js';
 
 /**
@@ -30,10 +31,23 @@ function checkBytes(name: string, value: Uint8Array): void {
   }
 }
 
+/**
+ * What one read may spend, in bytes: the messages its operations take and give, plus
+ * `NODE_COST` for each operation and attestation. One byte of input can ask for an operation
+ * over 4096 bytes, so without it a 1 MiB file builds a tree of several GB. Proofs made by real
+ * tools spend about four times their size plus `NODE_COST` per element; this leaves room for
+ * one of 1 MiB and holds any input to tens of MB.
+ */
+export const READ_BUDGET = 64 * 1024 * 1024;
+
+/** About what a node of the tree holds besides its message (some 700 bytes measured), kept low enough for an ordinary 1 MiB proof. */
+export const NODE_COST = 512;
+
 /** Reader for the OTS binary format. Private cursor, fail-closed. */
 export class StreamDeserializationContext {
   readonly #buffer: Uint8Array;
   #counter = 0;
+  #spent = 0;
 
   constructor(stream: Uint8Array) {
     if (!isBytes(stream)) {
@@ -45,6 +59,14 @@ export class StreamDeserializationContext {
 
   get counter(): number {
     return this.#counter;
+  }
+
+  /** Takes `cost` from the budget of this read. Called before the cost is incurred. */
+  charge(cost: number): void {
+    this.#spent += cost;
+    if (this.#spent > READ_BUDGET) {
+      throw new ReadBudgetError(`reading this input would take more than the ${READ_BUDGET} bytes a read may spend`);
+    }
   }
 
   /** Reads `length` bytes. Throws when the stream does not hold enough. */

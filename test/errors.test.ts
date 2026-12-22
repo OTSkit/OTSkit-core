@@ -49,6 +49,7 @@ const CLASSES = [
   ['OversizedDataError', 'OTS_DATA_TOO_LONG', 'DeserializationError'],
   ['UndersizedDataError', 'OTS_DATA_TOO_SHORT', 'DeserializationError'],
   ['TreeTooDeepError', 'OTS_TREE_TOO_DEEP', 'DeserializationError'],
+  ['ReadBudgetError', 'OTS_READ_BUDGET_EXCEEDED', 'DeserializationError'],
   ['VaruintOverflowError', 'OTS_VARUINT_OVERFLOW', 'DeserializationError'],
   ['TrailingGarbageError', 'OTS_TRAILING_GARBAGE', 'DeserializationError'],
   ['UnknownOperationError', 'OTS_UNKNOWN_OPERATION', 'DeserializationError'],

@@ -23,6 +23,7 @@ export type KnownCode =
   | 'OTS_DATA_TOO_LONG'
   | 'OTS_DATA_TOO_SHORT'
   | 'OTS_TREE_TOO_DEEP'
+  | 'OTS_READ_BUDGET_EXCEEDED'
   | 'OTS_VARUINT_OVERFLOW'
   | 'OTS_TRAILING_GARBAGE'
   | 'OTS_UNKNOWN_OPERATION'
@@ -94,6 +95,12 @@ export class TreeTooDeepError extends DeserializationError {
 export class TimestampTooDeepError extends OtsError {
   override readonly name = 'TimestampTooDeepError';
   override readonly code = 'OTS_TREE_TOO_DEEP';
+}
+
+/** Reading the bytes would cost far more memory or work than their size accounts for (DoS defense). */
+export class ReadBudgetError extends DeserializationError {
+  override readonly name = 'ReadBudgetError';
+  override readonly code = 'OTS_READ_BUDGET_EXCEEDED';
 }
 
 /** A LEB128 varuint exceeds Number.MAX_SAFE_INTEGER. */

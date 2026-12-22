@@ -102,6 +102,7 @@ const consumers = {
         case 'OTS_DATA_TOO_LONG':
         case 'OTS_DATA_TOO_SHORT':
         case 'OTS_TREE_TOO_DEEP':
+        case 'OTS_READ_BUDGET_EXCEEDED':
         case 'OTS_VARUINT_OVERFLOW':
         case 'OTS_TRAILING_GARBAGE':
         case 'OTS_UNKNOWN_OPERATION':

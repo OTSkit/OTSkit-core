@@ -322,6 +322,7 @@ for people and may change in any release.
 | `OTS_VARUINT_OVERFLOW` | A number in the file is too large |
 | `OTS_INVALID_URI` | The URI of a pending attestation is too long or has forbidden characters |
 | `OTS_TREE_TOO_DEEP` | More than 255 operations in a row, in a file or in a tree in memory |
+| `OTS_READ_BUDGET_EXCEEDED` | Reading the proof would take far more memory or work than its size accounts for |
 | `OTS_OP_EXECUTION_FAILED` | An operation could not be applied: `OpReverse` and `OpHexlify` refuse an empty message |
 | `OTS_MESSAGE_TOO_LONG` | The message is longer than the operation takes: 4096 bytes, or 2048 for `OpHexlify`, whose result is twice as long |
 | `OTS_RESULT_TOO_LONG` | The result of an operation exceeds 4096 bytes |
@@ -348,6 +349,11 @@ The last three report a wrong call, not a wrong file, and are not an `OtsError`:
   height, so for a proof carrying one it can write different bytes or refuse a payload that
   is accepted here.
 - **Depth.** A path holds at most 255 operations in a row, when reading and when writing.
+- **Cost of reading.** One read may spend 64 MiB: the bytes of every message its operations
+  take and give, plus 512 for each operation and attestation. A proof made by a real tool
+  spends about forty times its size, so one of 1 MiB fits; bytes crafted to build a tree of
+  gigabytes are refused with `OTS_READ_BUDGET_EXCEEDED`. python-opentimestamps has no such
+  limit and reads them.
 - **Shared nodes.** A node that several branches reach is written once per path, and
   `allAttestations()`, `getAttestations()` and `allTips()` list it once per path too: the
   same as the copy read back from those bytes.

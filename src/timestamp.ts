@@ -1,6 +1,6 @@
 // src/timestamp.ts
 import { coded } from './coded.js';
-import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
+import { StreamDeserializationContext, StreamSerializationContext, NODE_COST } from './context.js';
 import { type Op, type OpBinary, MAX_MSG_LENGTH, isBuiltInOp, readOp, writeOp } from './ops.js';
 import {
   type Attestation,
@@ -211,6 +211,7 @@ export class Timestamp {
 
   #deserializeElement(ctx: StreamDeserializationContext, tag: number, depth: number): void {
     if (tag === 0x00) {
+      ctx.charge(NODE_COST);
       // A repeated attestation carries nothing else, so it is read as one (an op is rejected).
       this.#keepAttestation(deserializeAttestation(ctx));
       return;
@@ -221,6 +222,8 @@ export class Timestamp {
     if (this.#ops.has(key)) {
       throw new DeserializationError(`operation ${key} repeated in the same node`);
     }
+    // Before the operation runs, so the work refused is not done first.
+    ctx.charge(this.#msg.length + NODE_COST);
     let result: Uint8Array;
     try {
       result = op.call(this.msg);
@@ -229,6 +232,7 @@ export class Timestamp {
         cause: err,
       });
     }
+    ctx.charge(result.length);
     const stamp = Timestamp.#deserialize(ctx, result, depth + 1);
     this.#ops.set(key, { op, stamp });
   }
