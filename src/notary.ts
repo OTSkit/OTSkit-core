@@ -47,11 +47,11 @@ export interface UnknownAttestation {
 
 export type Attestation = PendingAttestation | BitcoinAttestation | LitecoinAttestation | UnknownAttestation;
 
-/** Validates and decodes the bytes of a restricted ASCII URI. Throws when empty or on a disallowed byte. */
+/**
+ * Validates and decodes the bytes of a restricted ASCII URI. Throws when too long or on a
+ * disallowed byte. An empty URI is valid, as in python-opentimestamps: it names no calendar.
+ */
 function decodeAndValidateUri(bytes: Uint8Array): string {
-  if (bytes.length === 0) {
-    throw new InvalidUriError('pending attestation URI is empty');
-  }
   if (bytes.length > MAX_URI_LENGTH) {
     throw new InvalidUriError(`pending attestation URI exceeds ${MAX_URI_LENGTH} bytes`);
   }

@@ -31,8 +31,10 @@ describe('factories', () => {
     expect(Array.from(att.uriBytes)).toEqual(Array.from(new TextEncoder().encode(att.uri)));
   });
 
-  it('makePending rejects an empty URI', () => {
-    expect(() => makePending('')).toThrow(InvalidUriError);
+  it('makePending keeps an empty URI, as the reference does (R1)', () => {
+    const att = makePending('');
+    expect(att.uri).toBe('');
+    expect(att.uriBytes.length).toBe(0);
   });
 
   it.each(['has space', 'a\nb', 'a?b', 'a#b', 'a%b', 'a@b', 'a\\b', 'a"b', 'a\x00b', 'a\x7fb', 'a\x80b', 'a\xffb'])(

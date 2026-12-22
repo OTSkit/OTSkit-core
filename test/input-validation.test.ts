@@ -85,7 +85,12 @@ const REJECTED: readonly Rejected[] = [
     TypeError,
     'OTS_INVALID_ARGUMENT',
   ],
-  ['an empty URI', { kind: 'pending', tag: PENDING, ...uri('') }, InvalidUriError, 'OTS_INVALID_URI'],
+  [
+    'a uri next to empty uriBytes',
+    { kind: 'pending', tag: PENDING, uri: 'x', uriBytes: new Uint8Array(0) },
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
   [
     'a URI of 1001 bytes',
     { kind: 'pending', tag: PENDING, ...uri('a'.repeat(1001)) },
@@ -130,6 +135,7 @@ const REJECTED: readonly Rejected[] = [
 
 const ACCEPTED: ReadonlyArray<readonly [string, Attestation]> = [
   ['pending', { kind: 'pending', tag: PENDING, ...uri('https://a.example') }],
+  ['pending with an empty URI', { kind: 'pending', tag: PENDING, ...uri('') }],
   ['pending with a URI of 1 byte', { kind: 'pending', tag: PENDING, ...uri('a') }],
   ['pending with a URI of 1000 bytes', { kind: 'pending', tag: PENDING, ...uri('a'.repeat(1000)) }],
   ['bitcoin', { kind: 'bitcoin', tag: BITCOIN, height: 5 }],

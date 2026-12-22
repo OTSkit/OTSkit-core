@@ -316,7 +316,7 @@ for people and may change in any release.
 | `OTS_DATA_TOO_LONG` | A field is longer than the format allows |
 | `OTS_DATA_TOO_SHORT` | A field is shorter than the format allows |
 | `OTS_VARUINT_OVERFLOW` | A number in the file is too large |
-| `OTS_INVALID_URI` | The URI of a pending attestation is empty, too long or has forbidden characters |
+| `OTS_INVALID_URI` | The URI of a pending attestation is too long or has forbidden characters |
 | `OTS_TREE_TOO_DEEP` | More than 255 operations in a row, in a file or in a tree in memory |
 | `OTS_OP_EXECUTION_FAILED` | An operation could not be applied |
 | `OTS_MESSAGE_TOO_LONG` | The message is longer than the operation takes: 4096 bytes, or 2048 for `OpHexlify`, whose result is twice as long |

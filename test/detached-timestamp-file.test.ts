@@ -150,6 +150,31 @@ describe('DetachedTimestampFile — deserialize / compatibilidad', () => {
   });
 });
 
+describe('DetachedTimestampFile — a pending attestation with an empty URI (R1)', () => {
+  // The tree bytes are the ones python-opentimestamps 0.5.0 writes for
+  // BitcoinBlockHeaderAttestation(5) next to PendingAttestation(''), not what this library gives.
+  const HEAD = CANONICAL_OTS_HEX.slice(0, 64) + '08' + 'ab'.repeat(32);
+  const PYTHON_TREE = 'ff00' + '0588960d73d71901' + '0105' + '00' + '83dfe30d2ef90c8e' + '0100';
+
+  it('a file with a Bitcoin attestation next to an empty pending one opens and is rewritten byte for byte', () => {
+    const file = DetachedTimestampFile.deserialize(hexToBytes(HEAD + PYTHON_TREE));
+    expect(file.timestamp.attestations).toEqual([makeBitcoin(5), makePending('')]);
+    expect(bytesToHex(file.serializeToBytes())).toBe(HEAD + PYTHON_TREE);
+  });
+
+  it('an empty pending attestation read from a file can be added to another tree', () => {
+    const [, pending] = DetachedTimestampFile.deserialize(hexToBytes(HEAD + PYTHON_TREE)).timestamp.attestations;
+    const other = DetachedTimestampFile.fromHash(new OpSHA256(), new Uint8Array(32).fill(0xab));
+    other.timestamp.addAttestation(pending!);
+    expect(bytesToHex(other.serializeToBytes())).toBe(HEAD + '00' + '83dfe30d2ef90c8e' + '0100');
+  });
+
+  it('a pending payload without the length of its URI is still a truncated file', () => {
+    const bad = hexToBytes(HEAD + '00' + '83dfe30d2ef90c8e' + '00');
+    expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TruncatedStreamError);
+  });
+});
+
 describe('DetachedTimestampFile — fromBytes / fromHash', () => {
   it('fromBytes hashea el contenido completo (mayor que 4096) con el digest correcto', () => {
     const big = new Uint8Array(10000).fill(0x41);
