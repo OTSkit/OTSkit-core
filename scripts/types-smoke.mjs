@@ -58,7 +58,7 @@ const consumers = {
   // CommonJS because the consumer's package.json has no "type".
   'plain.ts': `
     import { Timestamp, OpPrepend, OpSHA256, OpKECCAK256, DetachedTimestampFile, DeserializationError } from '@otskit/core';
-    import type { Op, FileHashOp, Branch, OtsError, OtsErrorCode } from '@otskit/core';
+    import type { Op, FileHashOp, Branch, BitcoinAttestation, OtsError, OtsErrorCode } from '@otskit/core';
     export const stamp: Timestamp = new Timestamp(new Uint8Array(32));
     export const op: Op = new OpSHA256();
     export const fileHash: FileHashOp = new OpSHA256();
@@ -105,6 +105,16 @@ const consumers = {
         file.fileHashOp.call(new Uint8Array(1)).buffer,
       ];
     }
+    // Filtering the attestations of a tree: a predicate built on the row the API returns keeps
+    // the height of the attestation and the kind of bytes of its message.
+    type Row = ReturnType<Timestamp['allAttestations']>[number];
+    const isBitcoin = (row: Row): row is Row & { attestation: BitcoinAttestation } => row.attestation.kind === 'bitcoin';
+    export function lowest(tree: Timestamp): { height: number; root: ArrayBuffer } | undefined {
+      const [first] = tree.allAttestations().filter(isBitcoin).sort((a, b) => a.attestation.height - b.attestation.height);
+      return first && { height: first.attestation.height, root: first.msg.buffer };
+    }
+    // @ts-expect-error an attestation has a height only once its kind says so
+    export const anyHeight = (row: Row): number => row.attestation.height;
     // A later version may add codes: one this version does not list is still a code.
     export const later: OtsErrorCode = 'OTS_ADDED_LATER';
     // @ts-expect-error every code starts with OTS_
