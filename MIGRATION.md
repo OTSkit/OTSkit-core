@@ -18,6 +18,8 @@ compiled against the package on every change.
 - TypeScript compiling to CommonJS needs `module: "nodenext"` (TypeScript ≥ 5.8) or
   `module: "node20"` (≥ 5.9). With `node16`, use `await import('@otskit/core')`.
 - Jest in CommonJS mode needs Node.js ≥ 24.9 and `NODE_OPTIONS=--experimental-vm-modules`.
+- A bundler needs a target of `es2020` or later: the build is ES2022 and uses BigInt
+  literals, which a bundler cannot rewrite for older browsers.
 - A class from `import` and the same class from `require()` are now one class, so
   `instanceof` works across the two.
 
@@ -54,6 +56,26 @@ file.timestamp.merge(Timestamp.deserialize(bytes, file.timestamp.msg));
 - Inputs are validated. An attestation with a height out of range, a URI the format does not
   allow, or a tag that does not match its `kind` is refused when it is added, not when the
   file is read back. `OpAppend` and `OpPrepend` take 1 to 4096 bytes.
+- `addAttestation` does not add an attestation the node already has; 0.2 kept every copy and
+  wrote them all. A test that needs N attestations in one node must add N different ones.
+- The messages a tree hands out are typed as bytes that are never on shared memory. A type
+  predicate that names them as plain `Uint8Array` is wider than the row it filters, and
+  TypeScript ≥ 5.9 refuses it (TS2677). Build the predicate on the row the API returns:
+
+```ts
+import type { BitcoinAttestation, Timestamp } from '@otskit/core';
+
+type Row = ReturnType<Timestamp['allAttestations']>[number];
+
+export const isBitcoin = (row: Row): row is Row & { attestation: BitcoinAttestation } =>
+  row.attestation.kind === 'bitcoin';
+
+export const heights = (timestamp: Timestamp): number[] =>
+  timestamp
+    .allAttestations()
+    .filter(isBitcoin)
+    .map(({ attestation }) => attestation.height);
+```
 
 ## 3. Operations
 
@@ -75,8 +97,35 @@ console.log(tip.msg.length, fileHash.tagName === 'sha256');
   with the concrete class.
 - Custom operations (subclasses of `Op`) are refused by a tree. The format has eight
   operations and the package exports the eight; `OpKECCAK256` is new.
-- `op.serialize(ctx)`, `Op.deserialize(ctx)` and `timestamp.addExisting(op, stamp)` are gone.
-  Build trees with `add` and `merge`.
+- `op.serialize(ctx)` and `Op.deserialize(ctx)` are gone.
+- `timestamp.addExisting(op, stamp)` is gone. `timestamp.add(op).merge(stamp)` does the same:
+  `add` returns the node below `op`, and `merge` refuses a `stamp` that is for another message.
+  This is how a proof is cut down to one path, for example to each Bitcoin attestation:
+
+```ts
+import { DetachedTimestampFile, Timestamp } from '@otskit/core';
+
+/** Every path from `node` to one of its Bitcoin attestations, each as a new tree. */
+export const bitcoinPaths = (node: Timestamp): Timestamp[] => [
+  ...node.attestations.flatMap((attestation) => {
+    if (attestation.kind !== 'bitcoin') return [];
+    const path = new Timestamp(node.msg);
+    path.addAttestation(attestation);
+    return [path];
+  }),
+  ...node.branches.flatMap(({ op, stamp }) =>
+    bitcoinPaths(stamp).map((below) => {
+      const path = new Timestamp(node.msg);
+      path.add(op).merge(below);
+      return path;
+    }),
+  ),
+];
+
+/** One `.ots` file per Bitcoin attestation of `file`. */
+export const pruned = (file: DetachedTimestampFile): Uint8Array[] =>
+  bitcoinPaths(file.timestamp).map((path) => new DetachedTimestampFile(file.fileHashOp, path).serializeToBytes());
+```
 
 ## 4. Verification
 
@@ -208,6 +257,17 @@ means bytes that could not be read as a proof.
 | `bytesEqual(a, b)` | `Buffer.from(a).equals(b)` |
 | `compareBytes(a, b)` | `Buffer.compare(a, b)` |
 | `randBytes(n)` | `crypto.getRandomValues(new Uint8Array(n))` |
+
+`Buffer` is Node.js only. In a browser or a worker:
+
+```ts
+export const toHex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+
+export function fromHex(hex: string): Uint8Array {
+  if (!/^(?:[0-9a-fA-F]{2})*$/.test(hex)) throw new TypeError('not hexadecimal');
+  return Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
+}
+```
 
 `serializeAttestation`, `deserializeAttestation`, `compareAttestations` and
 `attestationsEqual` are gone too: attestations are read and written as part of a tree.

@@ -69,7 +69,7 @@ for (const { msg, attestation } of proof.timestamp.allAttestations()) {
   switch (attestation.kind) {
     case 'bitcoin':
     case 'litecoin':
-      console.log(`Claims ${attestation.kind} block ${attestation.height}, merkle root ${hex(msg)}`);
+      console.log(`Claims ${attestation.kind} block ${attestation.height}, merkle root ${hex(msg)} (internal byte order)`);
       break;
     case 'pending':
       console.log(`Pending at ${attestation.uri}`);
@@ -82,7 +82,7 @@ for (const { msg, attestation } of proof.timestamp.allAttestations()) {
 
 ```text
 File hash: sha256 03ba204e50d126e4674c005e04d82e84c21366780af1f43bd54a37816b6ab340
-Claims bitcoin block 358391, merkle root 007ee445d23ad061af4a36b809501fab1ac4f2d7e7a739817dd0cbb7ec661b8a
+Claims bitcoin block 358391, merkle root 007ee445d23ad061af4a36b809501fab1ac4f2d7e7a739817dd0cbb7ec661b8a (internal byte order)
 ```
 
 Reading a proof verifies nothing: the attestation is a claim until you check it against the
@@ -384,7 +384,8 @@ The package is ESM only, and CommonJS code can still `require()` it:
 
 | Consumer | Needs |
 |----------|-------|
-| ES modules, bundlers | Nothing |
+| ES modules | Nothing |
+| Bundlers | A target of `es2020` or later: the build is ES2022 and uses BigInt literals |
 | CommonJS on Node.js | Nothing (Node.js 22.12 prints an experimental warning until 22.13) |
 | TypeScript | Version 5.7 or later: the bytes this package returns are declared as never being on shared memory, so they go into Web Crypto or a blob without a cast. The byte fields of an attestation are the exception: copy them first |
 | TypeScript compiling to CommonJS | `module: "nodenext"` with TypeScript ≥ 5.8, or `module: "node20"` with ≥ 5.9. With `node16`, use `await import()` |

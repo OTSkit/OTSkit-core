@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
 const PROOF = 'test/fixtures/ots/opentimestamps-client/hello-world.txt.ots';
+const hexOf = (bytes) => Buffer.from(bytes).toString('hex');
 const LANGUAGES = new Set(['ts', 'text', 'bash']);
 
 /** The fenced blocks of a Markdown text, in order. */
@@ -143,6 +144,25 @@ try {
   below.add(new OpSHA256()).addAttestation(makeBitcoin(1));
   assert.deepEqual(firstAttested(nested), [nested], 'firstAttested stops at the first attested node');
   assert.deepEqual(withPending(nested), [nested, below], 'withPending reaches the pending one below it');
+
+  // The guide's replacement for addExisting, on the real proof (one path: it comes back as it
+  // is) and on the tree above with a second Bitcoin attestation (one file for each).
+  const cut = examples.find(({ source }) => source.includes('export const pruned'));
+  assert.ok(cut, 'MIGRATION.md shows how to cut a proof down to one path');
+  const { pruned } = await import(join(dir, `${cut.name}.mjs`));
+  const untouched = readFileSync(join(root, PROOF));
+  assert.deepEqual(
+    pruned(DetachedTimestampFile.deserialize(untouched)).map(hexOf),
+    [hexOf(untouched)],
+    'a proof with one path is itself',
+  );
+  nested.add(new OpSHA256()).add(new OpSHA256()).add(new OpSHA256()).addAttestation(makeBitcoin(2));
+  const heights = pruned(new DetachedTimestampFile(new OpSHA256(), nested)).map((bytes) =>
+    DetachedTimestampFile.deserialize(bytes)
+      .timestamp.allAttestations()
+      .map(({ attestation }) => `${attestation.kind} ${attestation.height}`),
+  );
+  assert.deepEqual(heights, [['bitcoin 1'], ['bitcoin 2']], 'each pruned file keeps one Bitcoin attestation');
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
