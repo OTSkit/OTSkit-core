@@ -152,3 +152,69 @@ describe('a node with very many attestations', () => {
     expect(root.allAttestations()).toHaveLength(200_000);
   });
 });
+
+// R6: a node that many paths reach is looked at once by the yes-or-no questions.
+describe('the same leaf twice in a batch, 24 batches deep: 16 million paths over 49 nodes', () => {
+  /** `makeMerkleTree([top, top])` repeated: every round doubles the paths from the leaf. */
+  const doubled = (rounds: number, height = 5): Timestamp => {
+    const leaf = new Timestamp(ZEROS);
+    let top = leaf;
+    for (let i = 0; i < rounds; i++) top = makeMerkleTree([top, top]);
+    top.addAttestation(makeBitcoin(height));
+    return leaf;
+  };
+
+  it('finding the Bitcoin attestation does not walk every path', { timeout: 1000 }, () => {
+    expect(doubled(24).hasBitcoinAttestation()).toBe(true);
+  });
+
+  it('comparing it with a twin does not walk every path', { timeout: 1000 }, () => {
+    expect(doubled(24).equals(doubled(24))).toBe(true);
+  });
+
+  it('a twin with another height at the top is different', { timeout: 1000 }, () => {
+    expect(doubled(24).equals(doubled(24, 6))).toBe(false);
+  });
+
+  it('a shared tree equals the copy read back from its bytes, both ways', () => {
+    const shared = doubled(6);
+    const copy = readTimestamp(new StreamDeserializationContext(write(shared)), ZEROS);
+    expect(shared.equals(copy)).toBe(true);
+    expect(copy.equals(shared)).toBe(true);
+  });
+
+  it('a comparison leaves nothing behind: a later change is seen', () => {
+    const one = doubled(6);
+    const other = doubled(6);
+    expect(one.equals(other)).toBe(true);
+    other.addAttestation(makeBitcoin(9));
+    expect(one.equals(other)).toBe(false);
+  });
+});
+
+describe('the depth limit holds for the yes-or-no questions too', () => {
+  it('a Bitcoin attestation at the root does not hide a branch of 256 operations', () => {
+    const root = chain(256);
+    root.addAttestation(makeBitcoin(1));
+    expect(() => root.hasBitcoinAttestation()).toThrow(TimestampTooDeepError);
+  });
+
+  /** One node reached after 1 operation and after 2, with 254 more below it: 255 and 256 in a row. */
+  const twoDepths = (): Timestamp => {
+    const root = new Timestamp(new Uint8Array([1]));
+    const shared = root.add(new OpAppend(new Uint8Array([2, 3])));
+    linkBranch(root.add(new OpAppend(new Uint8Array([2]))), new OpAppend(new Uint8Array([3])), shared);
+    let tip = shared;
+    for (let i = 0; i < 254; i++) tip = tip.add(new OpSHA256());
+    tip.addAttestation(makeBitcoin(5));
+    return root;
+  };
+
+  it.each([
+    ['hasBitcoinAttestation', () => twoDepths().hasBitcoinAttestation()],
+    ['equals', () => twoDepths().equals(twoDepths())],
+    ['allAttestations', () => twoDepths().allAttestations()],
+  ] as const)('%s fails when the longer of two paths to a shared node is too deep', (_name, run) => {
+    expect(run).toThrow(TimestampTooDeepError);
+  });
+});

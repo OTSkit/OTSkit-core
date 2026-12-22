@@ -345,7 +345,9 @@ The last three report a wrong call, not a wrong file, and are not an `OtsError`:
   height, so for a proof carrying one it can write different bytes or refuse a payload that
   is accepted here.
 - **Depth.** A path holds at most 255 operations in a row, when reading and when writing.
-- **Shared nodes.** A node that several branches reach is written once per path.
+- **Shared nodes.** A node that several branches reach is written once per path, and
+  `allAttestations()`, `getAttestations()` and `allTips()` list it once per path too: the
+  same as the copy read back from those bytes.
 - **Stability.** The exported names, their signatures and the meaning of each error code
   follow [semantic versioning](https://semver.org). A minor version may add error codes and
   attestation kinds, so keep a `default` branch when you switch on `code` or `kind`.

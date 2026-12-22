@@ -368,7 +368,31 @@ export class Timestamp {
 
   /** True if the tree holds at least one Bitcoin attestation. Checks presence only, not cryptography. */
   hasBitcoinAttestation(): boolean {
-    return this.allAttestations().some(({ attestation }) => attestation.kind === 'bitcoin');
+    let found = false;
+    this.#walkOnce(
+      (node) => {
+        for (const attestation of node.#attestations.values()) found ||= attestation.kind === 'bitcoin';
+      },
+      0,
+      new Map(),
+    );
+    return found;
+  }
+
+  /**
+   * Calls `visit` once on this node and on every node below it, however many paths reach it.
+   * A node is gone through again only when a longer path reaches it, so a path over the depth
+   * limit fails here exactly as in `#walk`.
+   */
+  #walkOnce(visit: (node: Timestamp) => void, depth: number, deepest: Map<Timestamp, number>): void {
+    checkDepth(depth);
+    const before = deepest.get(this);
+    if (before !== undefined && before >= depth) return;
+    deepest.set(this, depth);
+    if (before === undefined) visit(this);
+    for (const { stamp } of this.#ops.values()) {
+      stamp.#walkOnce(visit, depth + 1, deepest);
+    }
   }
 
   /** The messages of the tree's leaves (nodes with no ops). */
@@ -382,11 +406,20 @@ export class Timestamp {
 
   /** Recursive structural equality with another timestamp. */
   equals(other: unknown): boolean {
-    return other instanceof Timestamp && this.#equals(other, 0);
+    return other instanceof Timestamp && this.#equals(other, 0, new Map());
   }
 
-  #equals(other: Timestamp, depth: number): boolean {
+  /**
+   * `same` holds the pairs of nodes already found equal and the depth they were found at, so a
+   * pair that many paths reach is compared once: again only when a longer path reaches it,
+   * which keeps the depth limit as it was.
+   */
+  #equals(other: Timestamp, depth: number, same: Map<Timestamp, Map<Timestamp, number>>): boolean {
     checkDepth(depth);
+    const equalTo = same.get(this) ?? new Map<Timestamp, number>();
+    if ((equalTo.get(other) ?? -1) >= depth) {
+      return true;
+    }
     if (!bytesEqual(this.#msg, other.#msg)) {
       return false;
     }
@@ -406,10 +439,11 @@ export class Timestamp {
       if (otherBranch === undefined) {
         return false;
       }
-      if (!branch.stamp.#equals(otherBranch.stamp, depth + 1)) {
+      if (!branch.stamp.#equals(otherBranch.stamp, depth + 1, same)) {
         return false;
       }
     }
+    same.set(this, equalTo.set(other, depth));
     return true;
   }
 }
