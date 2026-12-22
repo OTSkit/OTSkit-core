@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'; // test oracle only
 import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
@@ -5,7 +6,6 @@ import { OpSHA256, OpSHA1, OpRIPEMD160, OpReverse } from '../src/ops.js';
 import { Timestamp } from '../src/timestamp.js';
 import { makePending, makeBitcoin } from '../src/notary.js';
 import { hexToBytes, bytesToHex } from '../src/utils.js';
-import { sha256 } from '../src/hashes/index.js';
 import {
   BadMagicError,
   UnsupportedVersionError,
@@ -181,7 +181,7 @@ describe('DetachedTimestampFile — fromBytes / fromHash', () => {
     const big = new Uint8Array(10000).fill(0x41);
     const dtf = DetachedTimestampFile.fromBytes(new OpSHA256(), big);
     expect(dtf.fileDigest().length).toBe(32);
-    expect(bytesToHex(dtf.fileDigest())).toBe(bytesToHex(sha256(big)));
+    expect(bytesToHex(dtf.fileDigest())).toBe(createHash('sha256').update(big).digest('hex'));
   });
 
   it('fromBytes rechaza fileHashOp que no es CryptOp', () => {

@@ -1,5 +1,6 @@
 // test/hashes/keccak256.test.ts
 import { describe, it, expect } from 'vitest';
+import { keccak_256 } from '@noble/hashes/sha3.js'; // test oracle ONLY; not a runtime dependency
 import { keccak256 } from '../../src/hashes/keccak256.js';
 import { bytesToHex, hexToBytes, textToBytes } from '../../src/utils.js';
 
@@ -46,6 +47,13 @@ describe('keccak256', () => {
         '3a3a819c48efde2ad914fbf00e18ab6bc4f14513ab27d0c178a188b61431e7f5623cb66b23346775d386b50e982c493adbbfc54b9a3cd383382336a1a0b2150a15358f336d03ae18f666c7573d55c4fd181c29e6ccfde63ea35f0adf5885cfc0a3d84a2b2e4dd24496db789e663170cef74798aa1bbcd4574ea0bba40489d764b2f83aadc66b148b4a0cd95246c127d5871c4f11418690a5ddf01246a0c80a43c70088b6183639dcfda4125bd113a8f49ee23ed306faac576c3fb0c1e256671d817fc2534a52f5b439f72e424de376f4c565cca82307dd9ef76da5b7c4eb7e085172e328807c02d011ffbf33785378d79dc266f6a5be6bb0e4a92eceebaeb1',
       ),
     ).toBe('348fb774adc970a16b1105669442625e6adaa8257a89effdb5a802f161b862ea');
+  });
+  // A tree operation hashes messages of up to 4096 bytes, 31 blocks: the vectors above stop at two.
+  it('gives the digest of an independent implementation for every length from 0 to 4096 bytes', () => {
+    for (let length = 0; length <= 4096; length++) {
+      const msg = Uint8Array.from({ length }, (_, i) => (i * 131 + length * 7) & 0xff);
+      expect(bytesToHex(keccak256(msg)), `${length} bytes`).toBe(bytesToHex(keccak_256(msg)));
+    }
   });
   it('hashes only the bytes of a view, not the buffer behind it', () => {
     const buffer = new Uint8Array([0xff, 0xff, 0xcc, 0xff]);

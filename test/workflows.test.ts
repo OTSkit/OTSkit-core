@@ -103,6 +103,19 @@ describe('GitHub workflows', () => {
       expect(jobs.coverage).toMatch(/^ {6}- run: npm run coverage$/m);
     });
 
+    // The publisher needs `build` (above): what `build` must have done before it is allowed to finish.
+    it('is reached only after the build was checked against the approved declarations', () => {
+      const steps = stepsOfEachJob(jobs.build ?? '')[0] ?? [];
+      const running = (command: string) =>
+        steps.findIndex((step) => new RegExp(`^(?:name: .+\\n {8})?run: ${command}$`, 'm').test(step));
+      const check = running('npm run api:check');
+      expect(running('npm run build')).toBeGreaterThanOrEqual(0);
+      expect(check).toBeGreaterThan(running('npm run build'));
+      // Nothing lets the job go on when the check fails, or skips it.
+      expect(steps[check]).not.toMatch(/^\s+(if|continue-on-error):/m);
+      expect(jobs.build).not.toMatch(/^ {4}(if|continue-on-error):/m);
+    });
+
     it('uses the Node.js version the build job checked semantic-release on', () => {
       const first = (text: string) => /^ {10}node-version: (.+)$/m.exec(text)?.[1];
       expect(first(job)).toBeDefined();

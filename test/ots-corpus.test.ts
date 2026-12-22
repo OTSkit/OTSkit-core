@@ -137,54 +137,71 @@ describe('corpus of real .ots files', () => {
     file.attestations!.filter((expected) => expected.kind === 'bitcoin').map((expected) => ({ file, expected })),
   );
 
-  /** Verifies the message this library computed for the Bitcoin attestation at that height. */
-  function verify(file: CorpusFile, height: number): number {
+  /** The message this library computed for that row of the manifest: same height AND same message. */
+  function messageOf(file: CorpusFile, expected: ExpectedAttestation): Uint8Array {
     const found = DetachedTimestampFile.deserialize(read(file))
       .timestamp.allAttestations()
-      .find(({ attestation }) => attestation.kind === 'bitcoin' && attestation.height === height);
-    return verifyAgainstRawHeader(found!.msg, hexToBytes(headers[String(height)]!.header));
+      .find(
+        ({ msg, attestation }) =>
+          attestation.kind === 'bitcoin' && attestation.height === expected.height && bytesToHex(msg) === expected.msg,
+      );
+    return found!.msg;
+  }
+
+  function verify(file: CorpusFile, expected: ExpectedAttestation): number {
+    return verifyAgainstRawHeader(messageOf(file, expected), hexToBytes(headers[String(expected.height)]!.header));
   }
 
   it.each(bitcoin.filter(({ expected }) => expected.blockTime !== null))(
     '$file.path verifies against the header of block $expected.height',
     ({ file, expected }) => {
-      expect(verify(file, expected.height!)).toBe(expected.blockTime);
+      expect(verify(file, expected)).toBe(expected.blockTime);
     },
   );
 
   it.each(bitcoin.filter(({ expected }) => expected.blockTime === null))(
     '$file.path does not verify against the header of block $expected.height',
     ({ file, expected }) => {
-      expect(() => verify(file, expected.height!)).toThrow(VerificationError);
+      expect(() => verify(file, expected)).toThrow(VerificationError);
     },
   );
 
   /** The same check with what a node or explorer reports in JSON: display-order root and time. */
-  function verifyJson(file: CorpusFile, height: number): number {
-    const found = DetachedTimestampFile.deserialize(read(file))
-      .timestamp.allAttestations()
-      .find(({ attestation }) => attestation.kind === 'bitcoin' && attestation.height === height);
-    const header = hexToBytes(headers[String(height)]!.header);
+  function verifyJson(file: CorpusFile, expected: ExpectedAttestation): number {
+    const header = hexToBytes(headers[String(expected.height)]!.header);
     const merkleroot = bytesToHex(header.slice(36, 68).reverse());
     const time = new DataView(header.buffer).getUint32(68, true);
-    return verifyAgainstBlockheader(found!.msg, { merkleroot, time });
+    return verifyAgainstBlockheader(messageOf(file, expected), { merkleroot, time });
   }
 
   it.each(bitcoin.filter(({ expected }) => expected.blockTime !== null))(
     '$file.path verifies against the merkle root an explorer reports for block $expected.height',
     ({ file, expected }) => {
-      expect(verifyJson(file, expected.height!)).toBe(expected.blockTime);
+      expect(verifyJson(file, expected)).toBe(expected.blockTime);
     },
   );
 
   it.each(bitcoin.filter(({ expected }) => expected.blockTime === null))(
     '$file.path does not verify against the merkle root an explorer reports for block $expected.height',
     ({ file, expected }) => {
-      expect(() => verifyJson(file, expected.height!)).toThrow(VerificationError);
+      expect(() => verifyJson(file, expected)).toThrow(VerificationError);
     },
   );
 
-  it.each(invalid)('$path is rejected', (file) => {
-    expect(() => DetachedTimestampFile.deserialize(read(file))).toThrow(DeserializationError);
+  // Each file is named after what is wrong with it: it must be refused for that, not for anything.
+  const reasons: Record<string, { code: string; message: RegExp }> = {
+    'opentimestamps-client/invalid/bad-major-version.ots': { code: 'OTS_UNSUPPORTED_VERSION', message: /version 255/ },
+    'opentimestamps-client/invalid/exceeds-max-msg-length.ots': {
+      code: 'OTS_MALFORMED_DATA',
+      message: /4112 exceeds 4096/,
+    },
+    'opentimestamps-client/invalid/invalid-file-digest-type.ots': { code: 'OTS_MALFORMED_DATA', message: /file hash/ },
+  };
+
+  it.each(invalid)('$path is rejected for the reason in its name', (file) => {
+    const reading = () => DetachedTimestampFile.deserialize(read(file));
+    expect(reading).toThrow(DeserializationError);
+    expect(reading).toThrow(expect.objectContaining({ code: reasons[file.path]!.code }));
+    expect(reading).toThrow(reasons[file.path]!.message);
   });
 });

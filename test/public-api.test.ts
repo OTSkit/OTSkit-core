@@ -33,10 +33,4 @@ describe('public surface of the package', () => {
     const values = /^export \{ (.+) \};$/m.exec(approved)?.[1]?.split(', ').sort();
     expect(values).toEqual(Object.keys(core).sort());
   });
-
-  it('the build is checked against the approved declarations before anything is published', () => {
-    const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-    expect(ci.indexOf('npm run api:check')).toBeGreaterThan(ci.indexOf('npm run build'));
-    expect(ci.indexOf('npm run api:check')).toBeLessThan(ci.indexOf('semantic-release\n'));
-  });
 });

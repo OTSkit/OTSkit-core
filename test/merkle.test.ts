@@ -4,6 +4,7 @@ import { EmptyMerkleTreeError } from '../src/errors.js';
 import { Timestamp } from '../src/timestamp.js';
 import { OpAppend, OpPrepend, OpSHA256 } from '../src/ops.js';
 import { makeBitcoin } from '../src/notary.js';
+import { bytesToHex } from '../src/utils.js';
 
 describe('catSha256', () => {
   it('la punta es SHA256(left.msg ++ right.msg)', () => {
@@ -75,6 +76,21 @@ describe('makeMerkleTree', () => {
     const ab = new OpSHA256().call(new Uint8Array([0x0a, 0x0b]));
     const abc = new OpSHA256().call(new Uint8Array([...ab, 0x0c]));
     expect(Array.from(root.msg)).toEqual(Array.from(abc));
+  });
+
+  // Roots of python-opentimestamps for leaves 00, 01, 02… ("manually calculated w/ pen-and-paper",
+  // opentimestamps/tests/core/test_timestamp.py at 8c3dc6f): the expected value is not this library's.
+  it.each([
+    [1, '00'],
+    [2, 'b413f47d13ee2fe6c845b2ee141af81de858df4ec549a58b7970bb96645bc8d2'],
+    [3, 'e6aa639123d8aac95d13d365ec3779dade4b49c083a8fed97d7bfc0d89bb6a5e'],
+    [4, '7699a4fdd6b8b6908a344f73b8f05c8e1400f7253f544602c442ff5c65504b24'],
+    [5, 'aaa9609d0c949fee22c1c941a4432f32dc1c2de939e4af25207f0dc62df0dbd8'],
+    [6, 'ebdb4245f648b7e77b60f4f8a99a6d0529d1d372f98f35478b3284f16da93c06'],
+    [7, 'ba4603a311279dea32e8958bfb660c86237157bf79e6bfee857803e811d91b8f'],
+  ])('%i one-byte leaves give the root the reference gives', (count, root) => {
+    const leaves = Array.from({ length: count }, (_, i) => new Timestamp(Uint8Array.of(i)));
+    expect(bytesToHex(makeMerkleTree(leaves).msg)).toBe(root);
   });
 
   it('one attestation at the root completes ALL leaves (5 leaves, odd case)', () => {

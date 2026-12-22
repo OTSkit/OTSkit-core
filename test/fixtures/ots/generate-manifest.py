@@ -66,7 +66,8 @@ def describe(msg, attestation, headers):
         entry['kind'] = 'pending'
         entry['uri'] = attestation.uri
     else:
-        # anything else (Ethereum included) is opaque to @otskit/core: tag + raw payload
+        # anything else (Ethereum included) is opaque to @otskit/core: tag + payload AS THE REFERENCE
+        # WRITES IT BACK, not the bytes of the file (it would drop padding inside an Ethereum height)
         out = BytesSerializationContext()
         attestation.serialize(out)
         ctx = BytesDeserializationContext(out.getbytes())

@@ -6,15 +6,22 @@
 // `module: node20` and `module: nodenext`. Each consumer holds a valid use and a wrong one
 // marked `@ts-expect-error`: if the types resolved to `any`, the wrong use would compile and
 // the marker itself would be the error.
+//
+// Every TypeScript the README names compiles them, not only the one this package is built
+// with: the oldest supported, and the first that accepts each way of loading the package
+// from CommonJS.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const tsc = join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+// The older compilers live in their own package with its own lockfile: installed next to the
+// project's, each would replace its `tsc` command.
+const older = join(root, 'scripts', 'types-smoke-compilers');
+const tsc = (name) => join(name === 'typescript' ? root : older, 'node_modules', name, 'bin', 'tsc');
 
 const consumers = {
   // CommonJS by extension. `import x = require()` is the typed form; a bare `require()` is `any`.
@@ -39,6 +46,14 @@ const consumers = {
     export const bytes: Uint8Array = answer.serializeToBytes();
     // @ts-expect-error the message is read-only
     stamp.msg = new Uint8Array(1);
+  `,
+  // An ES module on its own: what the oldest supported TypeScript must compile, since it
+  // refuses the CommonJS consumers under the Node.js modes.
+  'alone.mts': `
+    import { DetachedTimestampFile, OpSHA256 } from '@otskit/core';
+    export const digest: ArrayBuffer = DetachedTimestampFile.fromHash(new OpSHA256(), new Uint8Array(32)).fileDigest().buffer;
+    // @ts-expect-error a digest is bytes, not text
+    DetachedTimestampFile.fromHash(new OpSHA256(), 'not bytes');
   `,
   // CommonJS because the consumer's package.json has no "type".
   'plain.ts': `
@@ -146,11 +161,28 @@ const consumers = {
   `,
 };
 
-const modes = [{ module: 'nodenext' }, { module: 'node20' }, { module: 'preserve', moduleResolution: 'bundler' }];
+const nodenext = { module: 'nodenext' };
+const node20 = { module: 'node20' };
+const bundler = { module: 'preserve', moduleResolution: 'bundler' };
+const everything = Object.keys(consumers);
+
+// The rows of "Requirements" in the README. `typescript` is the version in the lockfile.
+const runs = [
+  { compiler: 'typescript-5.7', mode: nodenext, files: ['alone.mts'] },
+  { compiler: 'typescript-5.7', mode: bundler, files: everything },
+  { compiler: 'typescript-5.8', mode: nodenext, files: everything },
+  { compiler: 'typescript-5.9', mode: node20, files: everything },
+  { compiler: 'typescript', mode: nodenext, files: everything },
+  { compiler: 'typescript', mode: node20, files: everything },
+  { compiler: 'typescript', mode: bundler, files: everything },
+];
 
 // Outside the repository, so nothing resolves through the working tree.
 const dir = mkdtempSync(join(tmpdir(), 'otskit-core-types-'));
 try {
+  if (!existsSync(join(older, 'node_modules'))) {
+    execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: older, stdio: 'ignore' });
+  }
   execFileSync('npm', ['pack', '--pack-destination', dir], { cwd: root, stdio: 'ignore' });
   const [filename] = readdirSync(dir);
   const installed = join(dir, 'node_modules', '@otskit', 'core');
@@ -160,7 +192,7 @@ try {
   writeFileSync(join(dir, 'package.json'), '{}');
   for (const [name, source] of Object.entries(consumers)) writeFileSync(join(dir, name), source);
 
-  for (const mode of modes) {
+  for (const { compiler, mode, files } of runs) {
     const compilerOptions = {
       ...mode,
       noEmit: true,
@@ -170,14 +202,13 @@ try {
       lib: ['es2022'],
       types: [],
     };
-    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: Object.keys(consumers) }));
-    let diagnostics = '';
+    writeFileSync(join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions, files }));
     try {
-      execFileSync(process.execPath, [tsc, '-p', dir], { encoding: 'utf8' });
+      execFileSync(process.execPath, [tsc(compiler), '-p', dir], { encoding: 'utf8', stdio: 'pipe' });
     } catch (error) {
-      diagnostics = error.stdout;
+      // Any failure counts, also a compiler that dies without printing a diagnostic.
+      assert.fail(`${compiler} with ${JSON.stringify(mode)}: ${error.message}\n${error.stdout}${error.stderr}`);
     }
-    assert.equal(diagnostics, '', `consumers compile against the packed package with ${JSON.stringify(mode)}`);
   }
 } finally {
   rmSync(dir, { recursive: true, force: true });

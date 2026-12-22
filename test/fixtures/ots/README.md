@@ -29,6 +29,10 @@ Never from this library:
   `8c3dc6fbdf6fcba054e78643e9df5eccd8c9fce4`: whether the file is valid, its file hash, every
   attestation with the message it commits to, and whether the reference writes the same bytes back
   (`exact`) or reorders them (`canonical`, with the hash of the bytes it writes in `canonicalSha256`).
+  The `tag` and `payload` of an attestation this library reads as unknown are the ones the reference
+  writes back, not the bytes of the file: for Ethereum, which the reference parses, they would not
+  show padding nor the order of two siblings. That part of the contract is pinned with literal
+  bytes in `test/timestamp.test.ts` ("Ethereum attestations").
 - `headers.json` holds the 80-byte Bitcoin block headers of the attested heights, fetched from
   <https://blockstream.info/api> on 2026-12-19. The generator checks that each header hashes to its
   block hash, and takes from it whether the attested message is the merkle root (`blockTime`, or

@@ -108,6 +108,47 @@ describe('reading a .ots file from untrusted bytes', () => {
     );
   });
 
+  // The properties around this one take the reader's word for what is a file. Here the bytes are
+  // put together by hand from the format's tags, and what must come out is worked out with plain
+  // concatenation: a reader that refused them, or dropped a step, would not get away with it.
+  it('reads a file written by hand as the digest, the steps and the heights that were put in it', () => {
+    const step = fc.tuple(fc.constantFrom('append', 'prepend'), fc.uint8Array({ minLength: 1, maxLength: 8 }));
+    const heights = fc.uniqueArray(fc.nat({ max: 127 }), { minLength: 1, maxLength: 3 });
+    fc.assert(
+      fc.property(
+        fc.uint8Array({ minLength: 32, maxLength: 32 }),
+        fc.array(step, { maxLength: 6 }),
+        heights,
+        (digest, steps, blocks) => {
+          let msg = digest;
+          const body = [HEADER, hex('08'), digest];
+          for (const [side, arg] of steps) {
+            body.push(hex(side === 'append' ? 'f0' : 'f1'), Uint8Array.of(arg.length), arg);
+            msg = side === 'append' ? concat(msg, arg) : concat(arg, msg);
+          }
+          // Every attestation but the last is announced by ff; a height under 128 is one byte.
+          blocks.forEach((height, i) =>
+            body.push(hex(i < blocks.length - 1 ? 'ff' : ''), hex('00 0588960d73d71901 01'), Uint8Array.of(height)),
+          );
+
+          const file = DetachedTimestampFile.deserialize(concat(...body));
+
+          expect(file.fileHashOp.tagName).toBe('sha256');
+          expect(bytesToHex(file.fileDigest())).toBe(bytesToHex(digest));
+          const found = file.timestamp
+            .allAttestations()
+            .map(({ msg: at, attestation }) => [
+              bytesToHex(at),
+              attestation.kind,
+              'height' in attestation && attestation.height,
+            ]);
+          expect(found.sort()).toEqual(blocks.map((height) => [bytesToHex(msg), 'bitcoin', height]).sort());
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
   it('gives a file that round-trips or an OtsError, for any real file with a few bytes changed', () => {
     const edit = fc.tuple(fc.nat(), fc.constantFrom('flip', 'set', 'delete', 'insert'), fc.nat({ max: 255 }));
     fc.assert(
