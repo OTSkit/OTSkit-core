@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   DeserializationError,
@@ -204,5 +205,65 @@ describe('an empty message under reverse or hexlify', () => {
     stamp.add(new OpSHA256()).addAttestation(makeBitcoin(2));
     const bytes = stamp.serializeToBytes();
     expect(Timestamp.deserialize(bytes, empty).serializeToBytes()).toEqual(bytes);
+  });
+});
+
+// What an application that stamps does by hand: the digest, a nonce, a hash, and under that
+// tip the tree a calendar answers with, which arrives without a file around it.
+describe('a calendar answer merged under the tip it was asked for', () => {
+  const digest = new Uint8Array(32).fill(3);
+  const nonce = new Uint8Array(16).fill(5);
+  const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
+
+  /** The proof up to the message sent to the calendar. */
+  function asked() {
+    const file = DetachedTimestampFile.fromHash(new OpSHA256(), digest);
+    const tip = file.timestamp.add(new OpAppend(nonce)).add(new OpSHA256());
+    return { file, tip };
+  }
+
+  /** What a calendar answers for `commitment`: its own operations and a promise. */
+  function answerFor(commitment: Uint8Array): Uint8Array {
+    const tree = new Timestamp(commitment);
+    tree
+      .add(new OpAppend(new Uint8Array([1, 2, 3])))
+      .add(new OpSHA256())
+      .addAttestation(makePending('https://calendar.example'));
+    return tree.serializeToBytes();
+  }
+
+  it('the file written afterwards is for the same digest and carries the promise of the calendar', () => {
+    const { file, tip } = asked();
+    tip.merge(Timestamp.deserialize(answerFor(tip.msg), tip.msg));
+
+    const reread = DetachedTimestampFile.deserialize(file.serializeToBytes());
+    expect(hex(reread.fileDigest())).toBe(hex(digest));
+    expect(reread.timestamp.allAttestations().map(({ attestation }) => attestation)).toEqual([
+      makePending('https://calendar.example'),
+    ]);
+  });
+
+  it('an answer read for another message is refused when merged, and the proof stays as it was', () => {
+    const { file, tip } = asked();
+    const forAnother = Timestamp.deserialize(answerFor(tip.msg), new Uint8Array(32));
+
+    expect(() => tip.merge(forAnother)).toThrow(expect.objectContaining({ code: 'OTS_MERGE_FAILED' }));
+    expect(tip.branches).toHaveLength(0);
+    expect(tip.attestations).toHaveLength(0);
+    expect(hex(file.fileDigest())).toBe(hex(digest));
+  });
+
+  it('the tree inside a real file, read on its own with the digest of the file, is the tree of the file', () => {
+    const raw = new Uint8Array(
+      readFileSync(new URL('./fixtures/ots/opentimestamps-client/hello-world.txt.ots', import.meta.url)),
+    );
+    const file = DetachedTimestampFile.deserialize(raw);
+    // 31 bytes of magic, the version, the tag of SHA-256 and its 32 bytes of digest.
+    const tree = Timestamp.deserialize(raw.subarray(31 + 1 + 1 + 32), file.fileDigest());
+
+    expect(tree.equals(file.timestamp)).toBe(true);
+    expect(tree.allAttestations().map(({ msg, attestation }) => [hex(msg), attestation.kind])).toEqual([
+      ['007ee445d23ad061af4a36b809501fab1ac4f2d7e7a739817dd0cbb7ec661b8a', 'bitcoin'],
+    ]);
   });
 });
