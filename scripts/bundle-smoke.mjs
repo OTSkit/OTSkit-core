@@ -8,11 +8,12 @@
 // between Timestamp and the Merkle tree) still work.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-async function bundle(contents) {
+async function bundle(contents, options = {}) {
   const result = await build({
     stdin: { contents, resolveDir: root },
     bundle: true,
@@ -20,7 +21,15 @@ async function bundle(contents) {
     format: 'esm',
     write: false,
     logLevel: 'silent',
+    ...options,
   });
+  // The first bundle below is warned that its only import is left out: that is the point of it.
+  if (options.target)
+    assert.deepEqual(
+      result.warnings.map(({ text }) => text),
+      [],
+      'the target has all the package needs',
+    );
   return result.outputFiles[0].text;
 }
 
@@ -54,6 +63,31 @@ assert.deepEqual(
   seen,
   { name: 'BadMagicError', code: 'OTS_BAD_MAGIC', readsSha256: true, attestationsPerLeaf: [1, 1] },
   'a bundled and minified consumer keeps error names, the operation table and the Merkle cross-link',
+);
+
+// The way a page that ships as one file takes the package: a classic script for browsers of
+// 2020, run here where nothing of Node.js exists (no Buffer, no process, no require). A
+// warning fails the build: the package must not need more than that target has.
+const page = await bundle(
+  `
+  import { DetachedTimestampFile, OpAppend, OpKECCAK256, OpSHA256, makeBitcoin, verifyAgainstRawHeader } from '@otskit/core';
+  const file = DetachedTimestampFile.fromHash(new OpSHA256(), new Uint8Array(32).fill(1));
+  file.timestamp.add(new OpAppend(new Uint8Array([7]))).add(new OpKECCAK256()).add(new OpSHA256()).addAttestation(makeBitcoin(4294967295));
+  const [{ msg, attestation }] = DetachedTimestampFile.deserialize(file.serializeToBytes()).timestamp.allAttestations();
+  const header = new Uint8Array(80);
+  header.set(msg, 36);
+  header[68] = 9;
+  export default { height: attestation.height, msg: Array.from(msg, (b) => b.toString(16).padStart(2, '0')).join(''), time: verifyAgainstRawHeader(msg, header) };
+`,
+  { format: 'iife', globalName: 'seen', platform: 'browser', target: 'es2020' },
+);
+const context = { TextEncoder, TextDecoder };
+runInNewContext(`${page}; this.result = JSON.stringify(seen.default);`, context);
+assert.deepEqual(
+  JSON.parse(context.result),
+  // The message is SHA-256(Keccak-256(digest || 07)), computed with node:crypto and @noble/hashes.
+  { height: 4294967295, msg: '536d7bb4eebaba47adcc94cf57c093f56e0f350aad6ba984825c458757c01433', time: 9 },
+  'a classic script for browsers of 2020 reads, hashes and verifies without anything of Node.js',
 );
 
 console.log('bundle smoke ok');
