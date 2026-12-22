@@ -47,7 +47,7 @@ export function bytesToHex(bytes: Uint8Array): string {
 
 const encoder = new TextEncoder();
 /** Text → UTF-8 bytes. */
-export function textToBytes(text: string): Uint8Array {
+export function textToBytes(text: string): Uint8Array<ArrayBuffer> {
   return encoder.encode(text);
 }
 

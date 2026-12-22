@@ -13,6 +13,7 @@ compiled against the package on every change.
 | Two builds: `dist/index.js` (ESM) and `dist/index.cjs` (CommonJS) | One ESM build. `import` and `require()` load the same copy |
 
 - CommonJS code keeps working with `require('@otskit/core')` on Node.js ≥ 22.12.
+- TypeScript must be 5.7 or later.
 - TypeScript compiling to CommonJS needs `module: "nodenext"` (TypeScript ≥ 5.8) or
   `module: "node20"` (≥ 5.9). With `node16`, use `await import('@otskit/core')`.
 - Jest in CommonJS mode needs Node.js ≥ 24.9 and `NODE_OPTIONS=--experimental-vm-modules`.
@@ -182,6 +183,10 @@ export function readProof(bytes: Uint8Array): DetachedTimestampFile | undefined 
 
 A wrong argument is still a native `TypeError` or `RangeError`, now with a `code`
 (`OTS_INVALID_ARGUMENT`, `OTS_OUT_OF_RANGE`). Those are not an `OtsError`.
+
+A URI that `makePending` or `addAttestation` refuses still has the code `OTS_INVALID_URI` and
+is still an `OtsError`, but it is no longer a `DeserializationError`: that class now only
+means bytes that could not be read as a proof.
 
 ## 7. Byte utilities
 

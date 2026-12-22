@@ -37,7 +37,7 @@ const f = (j: number, x: number, y: number, z: number): number => {
   return x ^ (y | ~z);
 };
 
-export function ripemd160(msg: Uint8Array): Uint8Array {
+export function ripemd160(msg: Uint8Array): Uint8Array<ArrayBuffer> {
   let h0 = 0x67452301,
     h1 = 0xefcdab89,
     h2 = 0x98badcfe,

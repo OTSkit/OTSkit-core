@@ -3,10 +3,7 @@
 // declarations with the approved copy in `api/index.d.ts`.
 export type { OtsErrorCode } from './errors.js';
 export { OtsError, DeserializationError, VerificationError } from './errors.js';
-import type { Op as OpClass } from './ops.js';
-export type { FileHashOp } from './ops.js';
-/** Any of the eight operations. A type only: there is no class to extend or to build. */
-export type Op = OpClass;
+export type { Op, FileHashOp } from './ops.js';
 export { OpAppend, OpPrepend, OpReverse, OpHexlify, OpSHA1, OpRIPEMD160, OpSHA256, OpKECCAK256 } from './ops.js';
 export type {
   Attestation,

@@ -124,7 +124,7 @@ describe('a tree only holds the eight operations of the format', () => {
 
   it('a class that inherits from one of them is refused and the node stays as it was', () => {
     class Louder extends OpSHA256 {
-      override call(input: Uint8Array): Uint8Array {
+      override call(input: Uint8Array): Uint8Array<ArrayBuffer> {
         return new Uint8Array([...super.call(input), 1]);
       }
     }

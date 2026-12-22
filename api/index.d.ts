@@ -7,9 +7,13 @@
  * code travels on an {@link OtsError}. The package exports three classes to catch by:
  * `OtsError` (any of them), `DeserializationError` (bytes that are not a valid proof) and
  * `VerificationError`. Tell the rest apart by `code`, not by class.
- * New codes may be added in a minor version, so keep a default branch.
+ *
+ * A minor version may add codes, and the type says so: besides the codes of this version it
+ * admits any other `OTS_…` string, so a `switch` over `code` needs a `default` branch.
  */
-type OtsErrorCode = 'OTS_MALFORMED_DATA' | 'OTS_BAD_MAGIC' | 'OTS_TRUNCATED_STREAM' | 'OTS_DATA_TOO_LONG' | 'OTS_DATA_TOO_SHORT' | 'OTS_TREE_TOO_DEEP' | 'OTS_VARUINT_OVERFLOW' | 'OTS_TRAILING_GARBAGE' | 'OTS_UNKNOWN_OPERATION' | 'OTS_INVALID_URI' | 'OTS_UNSUPPORTED_VERSION' | 'OTS_OP_EXECUTION_FAILED' | 'OTS_MESSAGE_TOO_LONG' | 'OTS_RESULT_TOO_LONG' | 'OTS_VERIFICATION_FAILED' | 'OTS_EMPTY_TIMESTAMP' | 'OTS_MERGE_FAILED' | 'OTS_TIMESTAMP_CYCLE' | 'OTS_EMPTY_MERKLE_TREE' | 'OTS_WEAK_HASH' | 'OTS_INVALID_ARGUMENT' | 'OTS_OUT_OF_RANGE' | 'OTS_INTERNAL_ERROR';
+type OtsErrorCode = KnownCode | (`OTS_${string}` & {});
+/** The codes this version raises. Closed, so a misspelt code inside the library does not compile. */
+type KnownCode = 'OTS_MALFORMED_DATA' | 'OTS_BAD_MAGIC' | 'OTS_TRUNCATED_STREAM' | 'OTS_DATA_TOO_LONG' | 'OTS_DATA_TOO_SHORT' | 'OTS_TREE_TOO_DEEP' | 'OTS_VARUINT_OVERFLOW' | 'OTS_TRAILING_GARBAGE' | 'OTS_UNKNOWN_OPERATION' | 'OTS_INVALID_URI' | 'OTS_UNSUPPORTED_VERSION' | 'OTS_OP_EXECUTION_FAILED' | 'OTS_MESSAGE_TOO_LONG' | 'OTS_RESULT_TOO_LONG' | 'OTS_VERIFICATION_FAILED' | 'OTS_EMPTY_TIMESTAMP' | 'OTS_MERGE_FAILED' | 'OTS_TIMESTAMP_CYCLE' | 'OTS_EMPTY_MERKLE_TREE' | 'OTS_WEAK_HASH' | 'OTS_INVALID_ARGUMENT' | 'OTS_OUT_OF_RANGE' | 'OTS_INTERNAL_ERROR';
 /**
  * Base of every error class of this library. `name` and `code` are written out as literals in
  * each class, so they survive a minifier that renames the classes.
@@ -34,26 +38,26 @@ declare class VerificationError extends OtsError {
 }
 
 /**
- * Operation: one step of the proof tree. Takes a message and produces a result.
- * The package exports this class as a type only: the operations are the eight the
- * format defines, all frozen values. A tree refuses any other object.
+ * What the eight operations share: one step of the proof tree, which takes a message and
+ * produces a result. Not exported by the package: the operations are the eight the format
+ * defines ({@link Op}), all frozen values, and a tree refuses any other object.
  */
-declare abstract class Op$1 {
-    /** Makes the type nominal: an object that merely has these members is not an `Op` for the compiler. */
+declare abstract class OpBase {
+    /** Makes the type nominal: an object that merely has these members is not an operation for the compiler. */
     private readonly nominal;
     abstract readonly tag: number;
     abstract readonly tagName: string;
     /** Applies the operation. Throws when the message or the result exceed the limits. */
-    abstract call(msg: Uint8Array): Uint8Array;
+    abstract call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
     /** Structural equality with another operation. */
-    abstract equals(other: Op$1): boolean;
+    abstract equals(other: OpBase): boolean;
 }
 /** Operations that take one argument (append/prepend). */
-declare abstract class OpBinary extends Op$1 {
+declare abstract class OpBinary extends OpBase {
     #private;
     constructor(arg: Uint8Array);
     /** The argument (a copy: writing into it does not change the operation). */
-    get arg(): Uint8Array;
+    get arg(): Uint8Array<ArrayBuffer>;
 }
 /** Appends a suffix (arg) to the message. */
 declare class OpAppend extends OpBinary {
@@ -61,8 +65,8 @@ declare class OpAppend extends OpBinary {
     readonly tag = 240;
     readonly tagName = "append";
     constructor(arg: Uint8Array);
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 /** Prepends a prefix (arg) to the message. */
 declare class OpPrepend extends OpBinary {
@@ -70,11 +74,11 @@ declare class OpPrepend extends OpBinary {
     readonly tag = 241;
     readonly tagName = "prepend";
     constructor(arg: Uint8Array);
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 /** Operations that take no argument. */
-declare abstract class OpUnary extends Op$1 {
+declare abstract class OpUnary extends OpBase {
 }
 /** Reverses the byte order of the message. */
 declare class OpReverse extends OpUnary {
@@ -82,8 +86,8 @@ declare class OpReverse extends OpUnary {
     readonly tag = 242;
     readonly tagName = "reverse";
     constructor();
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 /** Converts the message into its ASCII hex representation. */
 declare class OpHexlify extends OpUnary {
@@ -91,8 +95,8 @@ declare class OpHexlify extends OpUnary {
     readonly tag = 243;
     readonly tagName = "hexlify";
     constructor();
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 /** Cryptographic operation: fixed-size output, always <= MAX_RESULT_LENGTH. */
 declare abstract class CryptOp extends OpUnary {
@@ -104,8 +108,8 @@ declare class OpSHA1 extends CryptOp {
     readonly tagName = "sha1";
     readonly digestLength = 20;
     constructor();
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 declare class OpRIPEMD160 extends CryptOp {
     static readonly TAG = 3;
@@ -113,8 +117,8 @@ declare class OpRIPEMD160 extends CryptOp {
     readonly tagName = "ripemd160";
     readonly digestLength = 20;
     constructor();
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 declare class OpSHA256 extends CryptOp {
     static readonly TAG = 8;
@@ -122,8 +126,8 @@ declare class OpSHA256 extends CryptOp {
     readonly tagName = "sha256";
     readonly digestLength = 32;
     constructor();
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 /**
  * Original Keccak-256 (the Ethereum one, not SHA3-256). A tree operation only: it is
@@ -134,11 +138,16 @@ declare class OpKECCAK256 extends OpUnary {
     readonly tag = 103;
     readonly tagName = "keccak256";
     constructor();
-    call(msg: Uint8Array): Uint8Array;
-    equals(other: Op$1): boolean;
+    call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
+    equals(other: OpBase): boolean;
 }
 /** The three operations a `.ots` file may name as the hash of the file it stamps. */
 type FileHashOp = OpSHA1 | OpRIPEMD160 | OpSHA256;
+/**
+ * Any of the eight operations of the format. `tagName` (or `tag`) tells them apart, so a
+ * `switch` over it reaches `arg` or `digestLength` and can be checked for completeness.
+ */
+type Op = OpAppend | OpPrepend | OpReverse | OpHexlify | OpSHA1 | OpRIPEMD160 | OpSHA256 | OpKECCAK256;
 
 /** Commitment registered on a remote calendar; the URI is kept to complete it later. */
 interface PendingAttestation {
@@ -202,7 +211,7 @@ declare function verifyAgainstBlockheader(digest: Uint8Array, block: BlockHeader
 
 /** A branch of the tree: one operation and the sub-timestamp of its result. */
 interface Branch {
-    readonly op: Op$1;
+    readonly op: Op;
     readonly stamp: Timestamp;
 }
 /**
@@ -213,7 +222,7 @@ declare class Timestamp {
     #private;
     constructor(msg: Uint8Array);
     /** The digest of this node (a copy: writing into it does not affect the tree). */
-    get msg(): Uint8Array;
+    get msg(): Uint8Array<ArrayBuffer>;
     /**
      * Direct seals over `msg`, as frozen copies: editing one does not affect the tree.
      * Read-only array; use `addAttestation()` to add.
@@ -227,7 +236,7 @@ declare class Timestamp {
      */
     addAttestation(att: Attestation): void;
     /** The digest of this node (a copy: mutating the result does not affect the tree). */
-    getDigest(): Uint8Array;
+    getDigest(): Uint8Array<ArrayBuffer>;
     /**
      * The branches (op + sub-timestamp) of this node, as a frozen array of frozen pairs.
      * `stamp` is the live sub-timestamp: grow the tree through its methods.
@@ -248,17 +257,17 @@ declare class Timestamp {
      * a tree made by another tool may reorder its siblings. A node that several branches share
      * is written once per path that reaches it. A tree that cannot be written gives no bytes.
      */
-    serializeToBytes(): Uint8Array;
+    serializeToBytes(): Uint8Array<ArrayBuffer>;
     /**
      * Adds an op to this node and returns the sub-timestamp of its result.
      * If the op (by content) already exists, returns the existing branch.
      */
-    add(op: Op$1): Timestamp;
+    add(op: Op): Timestamp;
     /** Absorbs the attestations and branches of `other` (same `msg`) into this timestamp. */
     merge(other: Timestamp): void;
     /** All attestations in the tree with their node's msg (no data loss). */
     allAttestations(): Array<{
-        msg: Uint8Array;
+        msg: Uint8Array<ArrayBuffer>;
         attestation: Attestation;
     }>;
     /** All attestations in the tree (without the associated msg). */
@@ -266,7 +275,7 @@ declare class Timestamp {
     /** True if the tree holds at least one Bitcoin attestation. Checks presence only, not cryptography. */
     hasBitcoinAttestation(): boolean;
     /** The messages of the tree's leaves (nodes with no ops). */
-    allTips(): Uint8Array[];
+    allTips(): Uint8Array<ArrayBuffer>[];
     /** Recursive structural equality with another timestamp. */
     equals(other: unknown): boolean;
 }
@@ -299,9 +308,9 @@ declare class DetachedTimestampFile {
     /** SHA-1 and RIPEMD-160 need `{ allowWeakHashForLegacyInterop: true }`; reading a file needs nothing. */
     constructor(fileHashOp: FileHashOp, timestamp: Timestamp, options?: WeakHashOptions);
     /** Digest of the sealed file (defensive copy: mutating it does not affect the object). */
-    fileDigest(): Uint8Array;
+    fileDigest(): Uint8Array<ArrayBuffer>;
     /** The whole `.ots` file as bytes: magic → version → op → digest → tree. */
-    serializeToBytes(): Uint8Array;
+    serializeToBytes(): Uint8Array<ArrayBuffer>;
     /**
      * Reads a `.ots` file from bytes. Single input type: `Uint8Array` (fail-closed;
      * drops the 4 input types of the original and the `Array.from(ArrayBuffer) → []` bug).
@@ -320,9 +329,6 @@ declare class DetachedTimestampFile {
     /** Structural equality with another `.ots` file. */
     equals(other: unknown): boolean;
 }
-
-/** Any of the eight operations. A type only: there is no class to extend or to build. */
-type Op = Op$1;
 
 export { DeserializationError, DetachedTimestampFile, OpAppend, OpHexlify, OpKECCAK256, OpPrepend, OpRIPEMD160, OpReverse, OpSHA1, OpSHA256, OtsError, Timestamp, VerificationError, makeBitcoin, makeLitecoin, makeMerkleTree, makePending, makeUnknown, verifyAgainstBlockheader, verifyAgainstRawHeader };
 export type { Attestation, BitcoinAttestation, BlockHeader, Branch, FileHashOp, LitecoinAttestation, Op, OtsErrorCode, PendingAttestation, UnknownAttestation, WeakHashOptions };

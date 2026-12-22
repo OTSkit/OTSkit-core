@@ -139,7 +139,7 @@ export class Timestamp {
   }
 
   /** The digest of this node (a copy: writing into it does not affect the tree). */
-  get msg(): Uint8Array {
+  get msg(): Uint8Array<ArrayBuffer> {
     return new Uint8Array(this.#msg);
   }
 
@@ -169,7 +169,7 @@ export class Timestamp {
   }
 
   /** The digest of this node (a copy: mutating the result does not affect the tree). */
-  getDigest(): Uint8Array {
+  getDigest(): Uint8Array<ArrayBuffer> {
     return this.msg;
   }
 
@@ -241,7 +241,7 @@ export class Timestamp {
    * a tree made by another tool may reorder its siblings. A node that several branches share
    * is written once per path that reaches it. A tree that cannot be written gives no bytes.
    */
-  serializeToBytes(): Uint8Array {
+  serializeToBytes(): Uint8Array<ArrayBuffer> {
     const ctx = new StreamSerializationContext();
     this.#serialize(ctx, 0);
     return ctx.getOutput();
@@ -342,8 +342,8 @@ export class Timestamp {
   }
 
   /** All attestations in the tree with their node's msg (no data loss). */
-  allAttestations(): Array<{ msg: Uint8Array; attestation: Attestation }> {
-    const result: Array<{ msg: Uint8Array; attestation: Attestation }> = [];
+  allAttestations(): Array<{ msg: Uint8Array<ArrayBuffer>; attestation: Attestation }> {
+    const result: Array<{ msg: Uint8Array<ArrayBuffer>; attestation: Attestation }> = [];
     this.#walk((node) => {
       for (const attestation of node.#attestations.values()) {
         result.push({ msg: node.msg, attestation: copyAttestation(attestation) });
@@ -396,8 +396,8 @@ export class Timestamp {
   }
 
   /** The messages of the tree's leaves (nodes with no ops). */
-  allTips(): Uint8Array[] {
-    const tips: Uint8Array[] = [];
+  allTips(): Uint8Array<ArrayBuffer>[] {
+    const tips: Uint8Array<ArrayBuffer>[] = [];
     this.#walk((node) => {
       if (node.#ops.size === 0) tips.push(node.msg);
     }, 0);

@@ -9,9 +9,14 @@
  * code travels on an {@link OtsError}. The package exports three classes to catch by:
  * `OtsError` (any of them), `DeserializationError` (bytes that are not a valid proof) and
  * `VerificationError`. Tell the rest apart by `code`, not by class.
- * New codes may be added in a minor version, so keep a default branch.
+ *
+ * A minor version may add codes, and the type says so: besides the codes of this version it
+ * admits any other `OTS_…` string, so a `switch` over `code` needs a `default` branch.
  */
-export type OtsErrorCode =
+export type OtsErrorCode = KnownCode | (`OTS_${string}` & {});
+
+/** The codes this version raises. Closed, so a misspelt code inside the library does not compile. */
+export type KnownCode =
   | 'OTS_MALFORMED_DATA'
   | 'OTS_BAD_MAGIC'
   | 'OTS_TRUNCATED_STREAM'
@@ -52,7 +57,7 @@ export abstract class OtsError extends Error {
 /** Base of all errors raised while deserializing the OTS binary format. */
 export class DeserializationError extends OtsError {
   override readonly name: string = 'DeserializationError';
-  override readonly code: OtsErrorCode = 'OTS_MALFORMED_DATA';
+  override readonly code: OtsErrorCode = 'OTS_MALFORMED_DATA' satisfies KnownCode;
 }
 
 /** The header magic number does not match. */
@@ -109,9 +114,15 @@ export class UnknownOperationError extends DeserializationError {
   override readonly code = 'OTS_UNKNOWN_OPERATION';
 }
 
-/** The URI of a PendingAttestation is empty or contains disallowed bytes. */
+/** The URI of a pending attestation being read is too long or contains disallowed bytes. */
 export class InvalidUriError extends DeserializationError {
   override readonly name = 'InvalidUriError';
+  override readonly code = 'OTS_INVALID_URI';
+}
+
+/** The same fault in a URI the caller supplied (`makePending`, `addAttestation`). Not a parsing error. */
+export class PendingUriError extends OtsError {
+  override readonly name = 'PendingUriError';
   override readonly code = 'OTS_INVALID_URI';
 }
 
@@ -124,7 +135,7 @@ export class UnsupportedVersionError extends DeserializationError {
 /** Base of the errors raised while applying an operation (call). */
 export class OpExecutionError extends OtsError {
   override readonly name: string = 'OpExecutionError';
-  override readonly code: OtsErrorCode = 'OTS_OP_EXECUTION_FAILED';
+  override readonly code: OtsErrorCode = 'OTS_OP_EXECUTION_FAILED' satisfies KnownCode;
 }
 
 /** The input message exceeds the maximum the operation allows. */

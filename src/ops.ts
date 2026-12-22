@@ -9,7 +9,7 @@ const MAX_RESULT_LENGTH = 4096;
 /** Longest message a tree node can hold. Internal checks use this, never the public static. */
 export const MAX_MSG_LENGTH = 4096;
 
-function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
+function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(a.length + b.length);
   out.set(a, 0);
   out.set(b, a.length);
@@ -33,7 +33,7 @@ function checkNotEmpty(msg: Uint8Array, tagName: string): void {
   if (msg.length === 0) throw new OpExecutionError(`cannot ${tagName} an empty message`);
 }
 
-function checkResult(result: Uint8Array): Uint8Array {
+function checkResult(result: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   if (result.length > MAX_RESULT_LENGTH) {
     throw new ResultTooLongError(`result length ${result.length} exceeds ${MAX_RESULT_LENGTH}`);
   }
@@ -41,25 +41,25 @@ function checkResult(result: Uint8Array): Uint8Array {
 }
 
 /**
- * Operation: one step of the proof tree. Takes a message and produces a result.
- * The package exports this class as a type only: the operations are the eight the
- * format defines, all frozen values. A tree refuses any other object.
+ * What the eight operations share: one step of the proof tree, which takes a message and
+ * produces a result. Not exported by the package: the operations are the eight the format
+ * defines ({@link Op}), all frozen values, and a tree refuses any other object.
  */
-export abstract class Op {
-  /** Makes the type nominal: an object that merely has these members is not an `Op` for the compiler. */
+export abstract class OpBase {
+  /** Makes the type nominal: an object that merely has these members is not an operation for the compiler. */
   declare private readonly nominal: void;
 
   abstract readonly tag: number;
   abstract readonly tagName: string;
 
   /** Applies the operation. Throws when the message or the result exceed the limits. */
-  abstract call(msg: Uint8Array): Uint8Array;
+  abstract call(msg: Uint8Array): Uint8Array<ArrayBuffer>;
   /** Structural equality with another operation. */
-  abstract equals(other: Op): boolean;
+  abstract equals(other: OpBase): boolean;
 }
 
 /** Operations that take one argument (append/prepend). */
-export abstract class OpBinary extends Op {
+export abstract class OpBinary extends OpBase {
   // The arg forms the op's key in the Timestamp tree, so nobody else may hold it.
   // `new Uint8Array(arg)` and not `arg.slice()`: on a Node Buffer, slice() is a view.
   readonly #arg: Uint8Array;
@@ -80,7 +80,7 @@ export abstract class OpBinary extends Op {
   }
 
   /** The argument (a copy: writing into it does not change the operation). */
-  get arg(): Uint8Array {
+  get arg(): Uint8Array<ArrayBuffer> {
     return new Uint8Array(this.#arg);
   }
 }
@@ -96,12 +96,12 @@ export class OpAppend extends OpBinary {
     Object.freeze(this);
   }
 
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
     return checkResult(concatBytes(msg, this.arg));
   }
 
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpAppend && bytesEqual(this.arg, other.arg);
   }
 }
@@ -117,18 +117,18 @@ export class OpPrepend extends OpBinary {
     Object.freeze(this);
   }
 
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
     return checkResult(concatBytes(this.arg, msg));
   }
 
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpPrepend && bytesEqual(this.arg, other.arg);
   }
 }
 
 /** Operations that take no argument. */
-export abstract class OpUnary extends Op {}
+export abstract class OpUnary extends OpBase {}
 
 /** Reverses the byte order of the message. */
 export class OpReverse extends OpUnary {
@@ -141,7 +141,7 @@ export class OpReverse extends OpUnary {
     Object.freeze(this);
   }
 
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
     checkNotEmpty(msg, this.tagName);
     const r = new Uint8Array(msg.length);
@@ -149,7 +149,7 @@ export class OpReverse extends OpUnary {
     return checkResult(r);
   }
 
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpReverse;
   }
 }
@@ -165,14 +165,14 @@ export class OpHexlify extends OpUnary {
     Object.freeze(this);
   }
 
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     // The result is twice the size of the message; the message limit is half.
     checkMsg(msg, MAX_RESULT_LENGTH / 2);
     checkNotEmpty(msg, this.tagName);
     return checkResult(textToBytes(bytesToHex(msg)));
   }
 
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpHexlify;
   }
 }
@@ -192,11 +192,11 @@ export class OpSHA1 extends CryptOp {
     super();
     Object.freeze(this);
   }
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
     return sha1(msg);
   }
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpSHA1;
   }
 }
@@ -211,11 +211,11 @@ export class OpRIPEMD160 extends CryptOp {
     super();
     Object.freeze(this);
   }
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
     return ripemd160(msg);
   }
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpRIPEMD160;
   }
 }
@@ -230,11 +230,11 @@ export class OpSHA256 extends CryptOp {
     super();
     Object.freeze(this);
   }
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
     return sha256(msg);
   }
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpSHA256;
   }
 }
@@ -253,12 +253,12 @@ export class OpKECCAK256 extends OpUnary {
     Object.freeze(this);
   }
 
-  override call(msg: Uint8Array): Uint8Array {
+  override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
     return keccak256(msg);
   }
 
-  override equals(other: Op): boolean {
+  override equals(other: OpBase): boolean {
     return other instanceof OpKECCAK256;
   }
 }
@@ -266,7 +266,7 @@ export class OpKECCAK256 extends OpUnary {
 /** The three operations a `.ots` file may name as the hash of the file it stamps. */
 export type FileHashOp = OpSHA1 | OpRIPEMD160 | OpSHA256;
 
-const FILE_HASHES = new Map<object, (data: Uint8Array) => Uint8Array>([
+const FILE_HASHES = new Map<object, (data: Uint8Array) => Uint8Array<ArrayBuffer>>([
   [OpSHA1.prototype, sha1],
   [OpRIPEMD160.prototype, ripemd160],
   [OpSHA256.prototype, sha256],
@@ -282,21 +282,27 @@ export function isFileHashOp(op: unknown): op is FileHashOp {
  * digests inside the proof tree and stops at `MAX_MSG_LENGTH`; this does not.
  * @internal
  */
-export function hashFile(op: FileHashOp, data: Uint8Array): Uint8Array {
+export function hashFile(op: FileHashOp, data: Uint8Array): Uint8Array<ArrayBuffer> {
   if (!isBytes(data)) {
     throw coded(new TypeError('the file content must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
   }
   return FILE_HASHES.get(Object.getPrototypeOf(op) as object)!(data);
 }
 
+/**
+ * Any of the eight operations of the format. `tagName` (or `tag`) tells them apart, so a
+ * `switch` over it reaches `arg` or `digestLength` and can be checked for completeness.
+ */
+export type Op = OpAppend | OpPrepend | OpReverse | OpHexlify | OpSHA1 | OpRIPEMD160 | OpSHA256 | OpKECCAK256;
+
 type OpFactory = (ctx: StreamDeserializationContext) => Op;
 
 const unary =
-  (ctor: new () => Op): OpFactory =>
+  (ctor: new () => Exclude<Op, OpBinary>): OpFactory =>
   () =>
     new ctor();
 const binary =
-  (ctor: new (arg: Uint8Array) => OpBinary): OpFactory =>
+  (ctor: new (arg: Uint8Array) => OpAppend | OpPrepend): OpFactory =>
   (ctx) =>
     new ctor(ctx.readVarbytes(MAX_RESULT_LENGTH, 1));
 

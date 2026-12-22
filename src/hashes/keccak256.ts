@@ -68,7 +68,7 @@ function permute(s: bigint[]): void {
   }
 }
 
-export function keccak256(msg: Uint8Array): Uint8Array {
+export function keccak256(msg: Uint8Array): Uint8Array<ArrayBuffer> {
   // Padding 10*1 with the first bit in the byte right after the message and the
   // last one in the top bit of the block (both land in one byte when they must).
   const padded = new Uint8Array((Math.floor(msg.length / RATE) + 1) * RATE);

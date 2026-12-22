@@ -132,7 +132,7 @@ export class StreamSerializationContext {
     return this.#length;
   }
 
-  getOutput(): Uint8Array {
+  getOutput(): Uint8Array<ArrayBuffer> {
     return new Uint8Array(this.#buffer.subarray(0, this.#length));
   }
 

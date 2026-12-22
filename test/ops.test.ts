@@ -1,7 +1,7 @@
 // test/ops.test.ts
 import { describe, it, expect } from 'vitest';
 import {
-  Op,
+  type Op,
   OpAppend,
   OpPrepend,
   OpReverse,

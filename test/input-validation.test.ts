@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
-import { InvalidUriError, VerificationError, WeakHashError } from '../src/errors.js';
+import { PendingUriError, VerificationError, WeakHashError } from '../src/errors.js';
 import { makeMerkleTree } from '../src/merkle.js';
 import {
   type Attestation,
@@ -95,10 +95,10 @@ const REJECTED: readonly Rejected[] = [
   [
     'a URI of 1001 bytes',
     { kind: 'pending', tag: PENDING, ...uri('a'.repeat(1001)) },
-    InvalidUriError,
+    PendingUriError,
     'OTS_INVALID_URI',
   ],
-  ['a URI with a space', { kind: 'pending', tag: PENDING, ...uri('a b') }, InvalidUriError, 'OTS_INVALID_URI'],
+  ['a URI with a space', { kind: 'pending', tag: PENDING, ...uri('a b') }, PendingUriError, 'OTS_INVALID_URI'],
   [
     'a uri that is not what uriBytes spell',
     { kind: 'pending', tag: PENDING, uri: 'https://good.example', uriBytes: textToBytes('https://other.example') },

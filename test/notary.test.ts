@@ -1,7 +1,7 @@
 // test/notary.test.ts
 import { describe, it, expect } from 'vitest';
 import { bytesToHex, hexToBytes } from '../src/utils.js';
-import { InvalidUriError, VerificationError } from '../src/errors.js';
+import { InvalidUriError, OtsError, PendingUriError, VerificationError } from '../src/errors.js';
 import {
   makePending,
   makeBitcoin,
@@ -40,7 +40,7 @@ describe('factories', () => {
   it.each(['has space', 'a\nb', 'a?b', 'a#b', 'a%b', 'a@b', 'a\\b', 'a"b', 'a\x00b', 'a\x7fb', 'a\x80b', 'a\xffb'])(
     'makePending rejects a URI with an invalid character (%j)',
     (uri) => {
-      expect(() => makePending(uri)).toThrow(InvalidUriError);
+      expect(() => makePending(uri)).toThrow(PendingUriError);
     },
   );
 
@@ -80,10 +80,23 @@ describe('factories', () => {
     expect(() => makeUnknown(new Uint8Array(8), 'not-a-uint8array' as any)).toThrow(TypeError);
   });
 
-  it('makePending acepta URI de 1000 bytes y rechaza 1001 (InvalidUriError)', () => {
+  it('a bad URI given to makePending is a wrong call, not bytes that failed to read (R5)', () => {
+    const failure = (() => {
+      try {
+        makePending('a b');
+      } catch (e) {
+        return e as OtsError;
+      }
+    })();
+    expect(failure).toBeInstanceOf(OtsError);
+    expect(failure).not.toBeInstanceOf(DeserializationError);
+    expect(failure?.code).toBe('OTS_INVALID_URI');
+  });
+
+  it('makePending acepta URI de 1000 bytes y rechaza 1001 (PendingUriError)', () => {
     const ok = 'a'.repeat(1000);
     expect(makePending(ok).uri).toBe(ok);
-    expect(() => makePending('a'.repeat(1001))).toThrow(InvalidUriError);
+    expect(() => makePending('a'.repeat(1001))).toThrow(PendingUriError);
   });
 });
 

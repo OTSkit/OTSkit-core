@@ -1,7 +1,7 @@
 // src/notary.ts
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { DeserializationError, InvalidUriError, VerificationError } from './errors.js';
+import { DeserializationError, InvalidUriError, PendingUriError, VerificationError } from './errors.js';
 import { bytesEqual, compareBytes, textToBytes, hexToBytes, isBytes } from './utils.js';
 
 const TAG_SIZE = 8;
@@ -50,18 +50,20 @@ export type Attestation = PendingAttestation | BitcoinAttestation | LitecoinAtte
 /**
  * Validates and decodes the bytes of a restricted ASCII URI. Throws when too long or on a
  * disallowed byte. An empty URI is valid, as in python-opentimestamps: it names no calendar.
+ * `UriError` says whose fault it is: the bytes being read, or the caller that built the URI.
  */
-function decodeAndValidateUri(bytes: Uint8Array): string {
+function decodeAndValidateUri(
+  bytes: Uint8Array,
+  UriError: typeof InvalidUriError | typeof PendingUriError = InvalidUriError,
+): string {
   if (bytes.length > MAX_URI_LENGTH) {
-    throw new InvalidUriError(`pending attestation URI exceeds ${MAX_URI_LENGTH} bytes`);
+    throw new UriError(`pending attestation URI exceeds ${MAX_URI_LENGTH} bytes`);
   }
   let uri = '';
   for (const byte of bytes) {
     const char = String.fromCharCode(byte);
     if (!ALLOWED_URI_CHARS.has(char)) {
-      throw new InvalidUriError(
-        `pending attestation URI contains invalid byte 0x${byte.toString(16).padStart(2, '0')}`,
-      );
+      throw new UriError(`pending attestation URI contains invalid byte 0x${byte.toString(16).padStart(2, '0')}`);
     }
     uri += char;
   }
@@ -105,7 +107,7 @@ export function makePending(uri: string): PendingAttestation {
     throw coded(new TypeError('pending attestation URI must be a string'), 'OTS_INVALID_ARGUMENT');
   }
   const uriBytes = textToBytes(uri);
-  const validated = decodeAndValidateUri(uriBytes);
+  const validated = decodeAndValidateUri(uriBytes, PendingUriError);
   return { kind: 'pending', tag: PENDING_TAG.slice(), uri: validated, uriBytes };
 }
 
@@ -178,7 +180,7 @@ export function parseAttestation(att: Attestation): Attestation {
       if (!isBytes(att.uriBytes)) {
         throw coded(new TypeError('pending attestation uriBytes must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
       }
-      if (decodeAndValidateUri(att.uriBytes) !== att.uri) {
+      if (decodeAndValidateUri(att.uriBytes, PendingUriError) !== att.uri) {
         throw coded(new TypeError('pending attestation uri does not match its uriBytes'), 'OTS_INVALID_ARGUMENT');
       }
       break;

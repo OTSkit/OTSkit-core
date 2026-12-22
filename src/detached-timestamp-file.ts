@@ -74,12 +74,12 @@ export class DetachedTimestampFile {
   }
 
   /** Digest of the sealed file (defensive copy: mutating it does not affect the object). */
-  fileDigest(): Uint8Array {
+  fileDigest(): Uint8Array<ArrayBuffer> {
     return this.timestamp.getDigest();
   }
 
   /** The whole `.ots` file as bytes: magic → version → op → digest → tree. */
-  serializeToBytes(): Uint8Array {
+  serializeToBytes(): Uint8Array<ArrayBuffer> {
     const ctx = new StreamSerializationContext();
     ctx.writeBytes(HEADER_MAGIC);
     ctx.writeByte(MAJOR_VERSION);

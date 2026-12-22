@@ -42,13 +42,89 @@ const consumers = {
   `,
   // CommonJS because the consumer's package.json has no "type".
   'plain.ts': `
-    import { Timestamp, OpSHA256, OpKECCAK256, DetachedTimestampFile, DeserializationError } from '@otskit/core';
-    import type { Op, FileHashOp, Branch } from '@otskit/core';
+    import { Timestamp, OpPrepend, OpSHA256, OpKECCAK256, DetachedTimestampFile, DeserializationError } from '@otskit/core';
+    import type { Op, FileHashOp, Branch, OtsError, OtsErrorCode } from '@otskit/core';
     export const stamp: Timestamp = new Timestamp(new Uint8Array(32));
     export const op: Op = new OpSHA256();
     export const fileHash: FileHashOp = new OpSHA256();
     export const ops: Op[] = stamp.branches.map((branch: Branch) => branch.op);
     export const caught = (e: unknown): boolean => e instanceof DeserializationError;
+    // The name of an operation tells which of the eight it is, and the list is complete.
+    export function byName({ op }: Branch): Uint8Array | number {
+      switch (op.tagName) {
+        case 'append':
+        case 'prepend':
+          return op.arg;
+        case 'sha1':
+        case 'ripemd160':
+          return op.digestLength;
+        case 'sha256': {
+          const length: 32 = op.digestLength;
+          return length;
+        }
+        case 'reverse':
+        case 'hexlify':
+        case 'keccak256':
+          return op.tag;
+        default:
+          return op satisfies never;
+      }
+    }
+    // So does its tag.
+    export const byTag = (op: Op): Uint8Array | undefined => (op.tag === OpPrepend.TAG ? op.arg : undefined);
+    // @ts-expect-error reverse takes no argument
+    export const noArgument = (op: Op): unknown => (op.tagName === 'reverse' ? op.arg : undefined);
+    // Bytes that come out are never on shared memory, so they go where an ArrayBuffer is asked
+    // for (Web Crypto, Blob, fetch) without a cast.
+    export function buffers(file: DetachedTimestampFile, append: Extract<Op, { tagName: 'append' }>): ArrayBuffer[] {
+      return [
+        file.serializeToBytes().buffer,
+        file.fileDigest().buffer,
+        file.timestamp.serializeToBytes().buffer,
+        file.timestamp.msg.buffer,
+        file.timestamp.getDigest().buffer,
+        ...file.timestamp.allTips().map((tip) => tip.buffer),
+        ...file.timestamp.allAttestations().map(({ msg }) => msg.buffer),
+        append.arg.buffer,
+        append.call(new Uint8Array(1)).buffer,
+        file.fileHashOp.call(new Uint8Array(1)).buffer,
+      ];
+    }
+    // A later version may add codes: one this version does not list is still a code.
+    export const later: OtsErrorCode = 'OTS_ADDED_LATER';
+    // @ts-expect-error every code starts with OTS_
+    export const foreign: OtsErrorCode = 'ENOENT';
+    export function known(error: OtsError | DeserializationError): boolean {
+      switch (error.code) {
+        case 'OTS_MALFORMED_DATA':
+        case 'OTS_BAD_MAGIC':
+        case 'OTS_TRUNCATED_STREAM':
+        case 'OTS_DATA_TOO_LONG':
+        case 'OTS_DATA_TOO_SHORT':
+        case 'OTS_TREE_TOO_DEEP':
+        case 'OTS_VARUINT_OVERFLOW':
+        case 'OTS_TRAILING_GARBAGE':
+        case 'OTS_UNKNOWN_OPERATION':
+        case 'OTS_INVALID_URI':
+        case 'OTS_UNSUPPORTED_VERSION':
+        case 'OTS_OP_EXECUTION_FAILED':
+        case 'OTS_MESSAGE_TOO_LONG':
+        case 'OTS_RESULT_TOO_LONG':
+        case 'OTS_VERIFICATION_FAILED':
+        case 'OTS_EMPTY_TIMESTAMP':
+        case 'OTS_MERGE_FAILED':
+        case 'OTS_TIMESTAMP_CYCLE':
+        case 'OTS_EMPTY_MERKLE_TREE':
+        case 'OTS_WEAK_HASH':
+        case 'OTS_INVALID_ARGUMENT':
+        case 'OTS_OUT_OF_RANGE':
+        case 'OTS_INTERNAL_ERROR':
+          return true;
+        default:
+          // @ts-expect-error the codes of this version are not the whole list: keep a default branch
+          return error.code satisfies never;
+      }
+    }
     // @ts-expect-error the depth counter is not an argument
     Timestamp.deserialize(new Uint8Array(1), new Uint8Array(32), 0);
     // @ts-expect-error a tree is written to bytes, not into a writer of the caller
@@ -56,7 +132,7 @@ const consumers = {
     // @ts-expect-error Op is a type: there is no class to extend or build
     export const base: unknown = Op;
     // @ts-expect-error an object that looks like an operation is not one
-    stamp.add({ tag: 1, tagName: 'x', call: (m: Uint8Array) => m, equals: () => false });
+    stamp.add({ tag: 8, tagName: 'sha256', digestLength: 32, call: (m: Uint8Array) => m, equals: () => false });
     // @ts-expect-error keccak256 is a tree operation, not a file hash
     DetachedTimestampFile.fromHash(new OpKECCAK256(), new Uint8Array(32));
     // @ts-expect-error the readers and writers are not exported

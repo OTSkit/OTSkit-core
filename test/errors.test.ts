@@ -53,6 +53,7 @@ const CLASSES = [
   ['TrailingGarbageError', 'OTS_TRAILING_GARBAGE', 'DeserializationError'],
   ['UnknownOperationError', 'OTS_UNKNOWN_OPERATION', 'DeserializationError'],
   ['InvalidUriError', 'OTS_INVALID_URI', 'DeserializationError'],
+  ['PendingUriError', 'OTS_INVALID_URI', 'OtsError'],
   ['UnsupportedVersionError', 'OTS_UNSUPPORTED_VERSION', 'DeserializationError'],
   ['OpExecutionError', 'OTS_OP_EXECUTION_FAILED', 'OtsError'],
   ['MessageTooLongError', 'OTS_MESSAGE_TOO_LONG', 'OpExecutionError'],
@@ -85,10 +86,11 @@ describe('every error of the library carries a stable code', () => {
     expect(new (classOf(name))('boom', { cause }).cause).toBe(cause);
   });
 
-  it('no two classes share a code, except a tree too deep: malformed data when read, not when written', () => {
-    const shared = CLASSES.filter(([, code]) => code === 'OTS_TREE_TOO_DEEP').map(([name]) => name);
-    expect(shared).toEqual(['TreeTooDeepError', 'TimestampTooDeepError']);
-    expect(new Set(CLASSES.map(([, code]) => code)).size).toBe(CLASSES.length - 1);
+  it('two codes have a class for bytes being read and another for a value in memory; no other code is shared', () => {
+    const sharing = (code: string) => CLASSES.filter(([, c]) => c === code).map(([name]) => name);
+    expect(sharing('OTS_TREE_TOO_DEEP')).toEqual(['TreeTooDeepError', 'TimestampTooDeepError']);
+    expect(sharing('OTS_INVALID_URI')).toEqual(['InvalidUriError', 'PendingUriError']);
+    expect(new Set(CLASSES.map(([, code]) => code)).size).toBe(CLASSES.length - 2);
   });
 
   it('the table covers every exported error class', () => {

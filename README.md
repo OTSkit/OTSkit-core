@@ -271,6 +271,9 @@ type only: there is no base class to extend, and a tree refuses any other object
 Every operation has `.tag`, `.tagName`, `.call(msg)` and `.equals(other)`; `OpAppend` and
 `OpPrepend` also have `.arg`. Messages and results are limited to 4096 bytes.
 
+The type `Op` is the union of the eight classes: after comparing `.tagName` or `.tag`, the
+compiler knows which one it is, and a `switch` over them can be checked for completeness.
+
 ### Attestations
 
 An `Attestation` is a plain object told apart by `kind`: `PendingAttestation`,
@@ -349,8 +352,9 @@ The last three report a wrong call, not a wrong file, and are not an `OtsError`:
   `allAttestations()`, `getAttestations()` and `allTips()` list it once per path too: the
   same as the copy read back from those bytes.
 - **Stability.** The exported names, their signatures and the meaning of each error code
-  follow [semantic versioning](https://semver.org). A minor version may add error codes and
-  attestation kinds, so keep a `default` branch when you switch on `code` or `kind`.
+  follow [semantic versioning](https://semver.org). A minor version may add error codes, and
+  the type of `code` admits them, so keep a `default` branch when you switch on it. The eight
+  operations and the four attestation kinds are the whole list for every 1.x version.
 - **One copy.** `instanceof` works between `import` and `require()`. Two installed copies of
   the package are different classes; `error.code` works across them.
 
@@ -362,6 +366,7 @@ The package is ESM only, and CommonJS code can still `require()` it:
 |----------|-------|
 | ES modules, bundlers | Nothing |
 | CommonJS on Node.js | Nothing (Node.js 22.12 prints an experimental warning until 22.13) |
+| TypeScript | Version 5.7 or later: the bytes this package returns are declared as never being on shared memory, so they go into Web Crypto or a blob without a cast |
 | TypeScript compiling to CommonJS | `module: "nodenext"` with TypeScript ≥ 5.8, or `module: "node20"` with ≥ 5.9. With `node16`, use `await import()` |
 | Jest in CommonJS mode | Node.js ≥ 24.9 and `NODE_OPTIONS=--experimental-vm-modules` |
 

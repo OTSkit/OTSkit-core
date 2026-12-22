@@ -5,7 +5,7 @@ import { paddedBlocks } from './md.js';
 
 const rotl = (x: number, n: number): number => (x << n) | (x >>> (32 - n));
 
-export function sha1(msg: Uint8Array): Uint8Array {
+export function sha1(msg: Uint8Array): Uint8Array<ArrayBuffer> {
   let h0 = 0x67452301,
     h1 = 0xefcdab89,
     h2 = 0x98badcfe,
