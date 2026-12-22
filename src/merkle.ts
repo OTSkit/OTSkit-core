@@ -1,6 +1,6 @@
 // src/merkle.ts
 import { coded } from './coded.js';
-import { Timestamp, linkBranch } from './timestamp.js';
+import { Timestamp, type Changes, addBranch, atomically, linkBranch } from './timestamp.js';
 import { OpAppend, OpPrepend, OpSHA256 } from './ops.js';
 import { EmptyMerkleTreeError } from './errors.js';
 
@@ -10,24 +10,30 @@ import { EmptyMerkleTreeError } from './errors.js';
  *
  * `left` and `right` are mutated in-place: both end up pointing at the SAME
  * concatenation object (left via `OpAppend(right.msg)`, right via `OpPrepend(left.msg)`),
- * so any attestation sealed above it is reachable from both leaves.
+ * so any attestation sealed above it is reachable from both leaves. Every change is noted
+ * in `changes`, for the caller to take back if the batch fails; on its own, a pair that fails
+ * is taken back here.
  */
-export function catSha256(left: Timestamp, right: Timestamp): Timestamp {
+export function catSha256(left: Timestamp, right: Timestamp, changes?: Changes): Timestamp {
   if (!(left instanceof Timestamp) || !(right instanceof Timestamp)) {
     throw coded(new TypeError('catSha256 requires two Timestamps'), 'OTS_INVALID_ARGUMENT');
   }
+  if (changes === undefined) {
+    return atomically((own) => catSha256(left, right, own));
+  }
   // right gets OpPrepend(left.msg) → concatenation node (msg = left.msg ++ right.msg)
-  const concat = right.add(new OpPrepend(left.msg));
+  const concat = addBranch(right, new OpPrepend(left.msg), changes);
   // left gets OpAppend(right.msg) pointing at the SAME concat node (cross-link)
-  linkBranch(left, new OpAppend(right.msg), concat);
+  linkBranch(left, new OpAppend(right.msg), concat, changes);
   // SHA256 over the concatenation; this tip moves up to the next round of the tree
-  return concat.add(new OpSHA256());
+  return addBranch(concat, new OpSHA256(), changes);
 }
 
 /**
  * Builds a Merkle tree (Merkle-Mountain-Range) from a list of timestamps and
  * returns the root. The input timestamps are mutated in-place: once an
  * attestation is sealed at the root, every leaf holds the full path to it.
+ * If the batch fails, every timestamp is left as it was.
  *
  * The pairing algorithm is consensus-critical: do NOT change it. It reproduces
  * the MMR of the original `merkle.js` (each round pairs adjacent elements; an
@@ -50,17 +56,19 @@ export function makeMerkleTree(timestamps: readonly Timestamp[]): Timestamp {
     }
   }
 
-  let round: Timestamp[] = [...timestamps];
-  while (round.length > 1) {
-    const next: Timestamp[] = [];
-    for (let i = 0; i < round.length; i += 2) {
-      if (i + 1 < round.length) {
-        next.push(catSha256(round[i]!, round[i + 1]!));
-      } else {
-        next.push(round[i]!); // odd leftover: passes through untouched to the next round
+  return atomically((changes) => {
+    let round: Timestamp[] = [...timestamps];
+    while (round.length > 1) {
+      const next: Timestamp[] = [];
+      for (let i = 0; i < round.length; i += 2) {
+        if (i + 1 < round.length) {
+          next.push(catSha256(round[i]!, round[i + 1]!, changes));
+        } else {
+          next.push(round[i]!); // odd leftover: passes through untouched to the next round
+        }
       }
+      round = next;
     }
-    round = next;
-  }
-  return round[0]!;
+    return round[0]!;
+  });
 }

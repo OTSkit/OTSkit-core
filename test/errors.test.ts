@@ -62,6 +62,7 @@ const CLASSES = [
   ['VerificationError', 'OTS_VERIFICATION_FAILED', 'OtsError'],
   ['EmptyTimestampError', 'OTS_EMPTY_TIMESTAMP', 'OtsError'],
   ['MergeError', 'OTS_MERGE_FAILED', 'OtsError'],
+  ['MergeBudgetError', 'OTS_MERGE_BUDGET_EXCEEDED', 'OtsError'],
   ['TimestampTooDeepError', 'OTS_TREE_TOO_DEEP', 'OtsError'],
   ['TimestampCycleError', 'OTS_TIMESTAMP_CYCLE', 'OtsError'],
   ['EmptyMerkleTreeError', 'OTS_EMPTY_MERKLE_TREE', 'OtsError'],

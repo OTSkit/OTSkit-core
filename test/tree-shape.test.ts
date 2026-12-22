@@ -190,6 +190,19 @@ describe('the same leaf twice in a batch, 24 batches deep: 16 million paths over
     other.addAttestation(makeBitcoin(9));
     expect(one.equals(other)).toBe(false);
   });
+
+  // R8: a merge makes one node per path, so it has a budget: what one read may build.
+  it(
+    'merging it into a new node is refused before it takes gigabytes, and the node stays empty',
+    { timeout: 1000 },
+    () => {
+      const empty = new Timestamp(ZEROS);
+      expect(() => empty.merge(doubled(24))).toThrow(
+        expect.objectContaining({ name: 'MergeBudgetError', code: 'OTS_MERGE_BUDGET_EXCEEDED' }),
+      );
+      expect(empty.branches).toHaveLength(0);
+    },
+  );
 });
 
 describe('the depth limit holds for the yes-or-no questions too', () => {
@@ -216,5 +229,93 @@ describe('the depth limit holds for the yes-or-no questions too', () => {
     ['allAttestations', () => twoDepths().allAttestations()],
   ] as const)('%s fails when the longer of two paths to a shared node is too deep', (_name, run) => {
     expect(run).toThrow(TimestampTooDeepError);
+  });
+});
+
+// R8: an operation that fails leaves every tree as it found it.
+describe('a merge that fails changes nothing', () => {
+  /** A tree that cannot be merged whole: an attestation at the root, then 300 operations in a row. */
+  const tooDeep = (): Timestamp => {
+    const other = chain(300);
+    other.addAttestation(makeBitcoin(7));
+    return other;
+  };
+
+  it('a proof that could be written is written the same, and its nodes are the same objects', () => {
+    const proof = chain(3);
+    const child = proof.branches[0]!.stamp;
+    const before = write(proof);
+    expect(() => proof.merge(tooDeep())).toThrow(expect.objectContaining({ code: 'OTS_TREE_TOO_DEEP' }));
+    expect(write(proof)).toEqual(before);
+    expect(proof.branches[0]!.stamp).toBe(child);
+    proof.merge(chain(4));
+    expect(heights(proof)).toEqual([5, 5]);
+  });
+
+  it('an empty node stays empty', () => {
+    const empty = new Timestamp(ZEROS);
+    expect(() => empty.merge(tooDeep())).toThrow(TimestampTooDeepError);
+    expect(empty.attestations).toHaveLength(0);
+    expect(empty.branches).toHaveLength(0);
+  });
+
+  it('a node merged with the parent it hangs from, which the merge would read while changing it', () => {
+    const parent = new Timestamp(ZEROS); // reversed, 32 equal bytes are the same message
+    const child = parent.add(new OpReverse());
+    child.addAttestation(makeBitcoin(5));
+    parent.addAttestation(makeBitcoin(7));
+    const before = write(parent);
+    expect(() => child.merge(parent)).toThrow(TimestampTooDeepError);
+    expect(write(parent)).toEqual(before);
+    expect(child.branches).toHaveLength(0);
+    expect(heights(child)).toEqual([5]);
+  });
+});
+
+describe('a batch that fails changes none of its leaves', () => {
+  const leafOf = (byte: number, length = 32): Timestamp => new Timestamp(new Uint8Array(length).fill(byte));
+
+  it('a pair too long to join, after a pair that was joined', () => {
+    const leaves = [leafOf(1), leafOf(2), leafOf(3, 3000), leafOf(4, 3000)];
+    expect(() => makeMerkleTree(leaves)).toThrow(expect.objectContaining({ code: 'OTS_RESULT_TOO_LONG' }));
+    expect(leaves.map((leaf) => leaf.branches.length)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('leaves that already held proofs are written the same and keep their nodes', () => {
+    const leaves = [leafOf(1), leafOf(2), leafOf(3, 3000), leafOf(4, 3000)];
+    makeMerkleTree(leaves.slice(0, 2)).addAttestation(makeBitcoin(5));
+    const joined = leaves[0]!.branches[0]!.stamp;
+    const before = leaves.slice(0, 2).map(write);
+    expect(() => makeMerkleTree([leaves[1]!, leaves[0]!, leaves[2]!, leaves[3]!])).toThrow();
+    expect(leaves.slice(0, 2).map(write)).toEqual(before);
+    expect(leaves[0]!.branches[0]!.stamp).toBe(joined);
+    expect(leaves[1]!.branches[0]!.stamp).toBe(joined);
+  });
+
+  it('a failure in the second round takes back the first', () => {
+    const leaves = [leafOf(1), leafOf(2), leafOf(3, 4096)];
+    expect(() => makeMerkleTree(leaves)).toThrow(expect.objectContaining({ code: 'OTS_RESULT_TOO_LONG' }));
+    expect(leaves.map((leaf) => leaf.branches.length)).toEqual([0, 0, 0]);
+  });
+
+  it('a left leaf whose branch is taken by a tree too deep to merge leaves the right leaf without a branch', () => {
+    const left = leafOf(1);
+    const right = leafOf(2);
+    let tip = left.add(new OpAppend(right.msg));
+    const taken = tip;
+    for (let i = 0; i < 300; i++) tip = tip.add(new OpSHA256());
+    expect(() => makeMerkleTree([left, right])).toThrow(TimestampTooDeepError);
+    expect(right.branches).toHaveLength(0);
+    expect(left.branches[0]!.stamp).toBe(taken);
+  });
+
+  it('a branch that the batch had pointed at another node points back at the one it had', () => {
+    const left = leafOf(1);
+    const right = leafOf(2);
+    const taken = left.add(new OpAppend(right.msg));
+    taken.addAttestation(makeBitcoin(5));
+    expect(() => makeMerkleTree([left, right, leafOf(3, 3000), leafOf(4, 3000)])).toThrow();
+    expect(left.branches[0]!.stamp).toBe(taken);
+    expect(right.branches).toHaveLength(0);
   });
 });

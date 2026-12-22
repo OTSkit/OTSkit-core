@@ -63,6 +63,15 @@ describe('a proof of 1 MiB shaped like a real one', () => {
     expect(bytes.length).toBeGreaterThan(1_000_000);
     expect(code(() => Timestamp.deserialize(bytes, new Uint8Array(32)))).toBe('read');
   });
+
+  it('once read, it is merged into another node: a merge may spend what a read may', () => {
+    const step = [0xf1, 0x20, ...new Array<number>(32).fill(7), 0x08];
+    const bytes = comb(298, Array.from({ length: 100 }, () => step).flat());
+    const read = Timestamp.deserialize(bytes, new Uint8Array(32));
+    const node = new Timestamp(new Uint8Array(32));
+    node.merge(read);
+    expect(node.serializeToBytes()).toEqual(bytes);
+  });
 });
 
 describe('the budget of a read', () => {

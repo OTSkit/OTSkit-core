@@ -1,6 +1,6 @@
 // src/timestamp.ts
 import { coded } from './coded.js';
-import { StreamDeserializationContext, StreamSerializationContext, NODE_COST } from './context.js';
+import { StreamDeserializationContext, StreamSerializationContext, NODE_COST, READ_BUDGET } from './context.js';
 import { type Op, type OpBinary, MAX_MSG_LENGTH, isBuiltInOp, readOp, writeOp } from './ops.js';
 import {
   type Attestation,
@@ -17,6 +17,7 @@ import {
   DeserializationError,
   EmptyTimestampError,
   MergeError,
+  MergeBudgetError,
   TimestampCycleError,
 } from './errors.js';
 
@@ -35,7 +36,40 @@ function checkDepth(depth: number, reading = false): void {
   }
 }
 
-let link: (parent: Timestamp, op: Op, stamp: Timestamp) => Timestamp;
+/**
+ * What an operation has changed so far, as the steps that take each change back, and what its
+ * merges have cost. A merge makes one node per path, so a tree whose nodes are shared can ask
+ * for millions; it may spend what one read may (`READ_BUDGET`, counted the same way), so a tree
+ * that was read can always be merged.
+ */
+export class Changes {
+  readonly undo: Array<() => void> = [];
+  #spent = 0;
+
+  charge(cost: number): void {
+    this.#spent += cost;
+    if (this.#spent > READ_BUDGET) {
+      throw new MergeBudgetError(`this merge would take more than the ${READ_BUDGET} bytes a merge may spend`);
+    }
+  }
+}
+
+/**
+ * Internal (not exported by the package): runs `change` and, if it throws, takes back every
+ * change it noted, last first, so the trees are left as they were found.
+ */
+export function atomically<T>(change: (changes: Changes) => T): T {
+  const changes = new Changes();
+  try {
+    return change(changes);
+  } catch (err) {
+    for (let i = changes.undo.length - 1; i >= 0; i--) changes.undo[i]!();
+    throw err;
+  }
+}
+
+let link: (parent: Timestamp, op: Op, stamp: Timestamp, changes?: Changes) => Timestamp;
+let grow: (parent: Timestamp, op: Op, changes: Changes) => Timestamp;
 let read: (ctx: StreamDeserializationContext, initialMsg: Uint8Array, depth: number) => Timestamp;
 let write: (ctx: StreamSerializationContext, stamp: Timestamp) => void;
 
@@ -61,8 +95,13 @@ export function writeTimestamp(ctx: StreamSerializationContext, stamp: Timestamp
  * must not lead back to `parent` (a cycle). If the branch already pointed at another node,
  * what hung from it is merged into `stamp`: nothing is dropped.
  */
-export function linkBranch(parent: Timestamp, op: Op, stamp: Timestamp): Timestamp {
-  return link(parent, op, stamp);
+export function linkBranch(parent: Timestamp, op: Op, stamp: Timestamp, changes?: Changes): Timestamp {
+  return link(parent, op, stamp, changes);
+}
+
+/** Internal (not exported by the package): `parent.add(op)` that notes what it changes. */
+export function addBranch(parent: Timestamp, op: Op, changes: Changes): Timestamp {
+  return grow(parent, op, changes);
 }
 
 /** A branch of the tree: one operation and the sub-timestamp of its result. */
@@ -119,7 +158,9 @@ export class Timestamp {
   readonly #ops = new Map<string, Branch>();
 
   static {
-    link = (parent, op, stamp) => parent.#link(op, stamp);
+    link = (parent, op, stamp, changes) =>
+      changes ? parent.#link(op, stamp, changes) : atomically((own) => parent.#link(op, stamp, own));
+    grow = (parent, op, changes) => parent.#add(op, changes);
     read = (ctx, initialMsg, depth) => Timestamp.#deserialize(ctx, initialMsg, depth);
     write = (ctx, stamp) => stamp.#serialize(ctx, 0);
   }
@@ -161,11 +202,19 @@ export class Timestamp {
     this.#keepAttestation(parseAttestation(att));
   }
 
-  #keepAttestation(att: Attestation): void {
+  #keepAttestation(att: Attestation, changes?: Changes): void {
     const key = attestationKey(att);
     if (!this.#attestations.has(key)) {
       this.#attestations.set(key, att);
+      changes?.undo.push(() => this.#attestations.delete(key));
     }
+  }
+
+  /** Points the branch `key` at `branch` and notes how to put back what was there. */
+  #setBranch(key: string, branch: Branch, changes?: Changes): void {
+    const before = this.#ops.get(key);
+    this.#ops.set(key, branch);
+    changes?.undo.push(() => (before === undefined ? this.#ops.delete(key) : this.#ops.set(key, before)));
   }
 
   /** The digest of this node (a copy: mutating the result does not affect the tree). */
@@ -279,17 +328,21 @@ export class Timestamp {
    * If the op (by content) already exists, returns the existing branch.
    */
   add(op: Op): Timestamp {
+    return this.#add(op);
+  }
+
+  #add(op: Op, changes?: Changes): Timestamp {
     const key = opKey(op);
     const existing = this.#ops.get(key);
     if (existing !== undefined) {
       return existing.stamp;
     }
     const stamp = new Timestamp(op.call(this.msg));
-    this.#ops.set(key, { op, stamp });
+    this.#setBranch(key, { op, stamp }, changes);
     return stamp;
   }
 
-  #link(op: Op, stamp: Timestamp): Timestamp {
+  #link(op: Op, stamp: Timestamp, changes: Changes): Timestamp {
     const key = opKey(op);
     if (!bytesEqual(op.call(this.msg), stamp.#msg)) {
       throw new MergeError('operation result does not match the existing timestamp message');
@@ -299,9 +352,9 @@ export class Timestamp {
     }
     const occupied = this.#ops.get(key)?.stamp;
     if (occupied !== undefined && occupied !== stamp) {
-      stamp.merge(occupied);
+      stamp.#merge(occupied, 0, changes);
     }
-    this.#ops.set(key, { op, stamp });
+    this.#setBranch(key, { op, stamp }, changes);
     return stamp;
   }
 
@@ -318,30 +371,35 @@ export class Timestamp {
     return false;
   }
 
-  /** Absorbs the attestations and branches of `other` (same `msg`) into this timestamp. */
+  /**
+   * Absorbs the attestations and branches of `other` (same `msg`) into this timestamp.
+   * If it fails, this tree is left as it was.
+   */
   merge(other: Timestamp): void {
     if (!(other instanceof Timestamp)) {
       throw new MergeError('can only merge Timestamps together');
     }
-    this.#merge(other, 0);
+    atomically((changes) => this.#merge(other, 0, changes));
   }
 
-  #merge(other: Timestamp, depth: number): void {
+  #merge(other: Timestamp, depth: number, changes: Changes): void {
     checkDepth(depth);
+    changes.charge(NODE_COST);
     if (!bytesEqual(this.#msg, other.#msg)) {
       throw new MergeError('cannot merge timestamps for different messages');
     }
     for (const attestation of other.#attestations.values()) {
-      this.#keepAttestation(attestation);
+      this.#keepAttestation(attestation, changes);
     }
     for (const { op, stamp } of other.#ops.values()) {
       const key = opKey(op);
       let branch = this.#ops.get(key);
       if (branch === undefined) {
+        changes.charge(stamp.#msg.length);
         branch = { op, stamp: new Timestamp(op.call(this.msg)) };
-        this.#ops.set(key, branch);
+        this.#setBranch(key, branch, changes);
       }
-      branch.stamp.#merge(stamp, depth + 1);
+      branch.stamp.#merge(stamp, depth + 1, changes);
     }
   }
 

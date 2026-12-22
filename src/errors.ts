@@ -35,6 +35,7 @@ export type KnownCode =
   | 'OTS_VERIFICATION_FAILED'
   | 'OTS_EMPTY_TIMESTAMP'
   | 'OTS_MERGE_FAILED'
+  | 'OTS_MERGE_BUDGET_EXCEEDED'
   | 'OTS_TIMESTAMP_CYCLE'
   | 'OTS_EMPTY_MERKLE_TREE'
   | 'OTS_WEAK_HASH'
@@ -173,6 +174,12 @@ export class EmptyTimestampError extends OtsError {
 export class MergeError extends OtsError {
   override readonly name = 'MergeError';
   override readonly code = 'OTS_MERGE_FAILED';
+}
+
+/** A merge that would build far more than a read may: only a tree whose nodes are shared asks for it. */
+export class MergeBudgetError extends OtsError {
+  override readonly name = 'MergeBudgetError';
+  override readonly code = 'OTS_MERGE_BUDGET_EXCEEDED';
 }
 
 /** A branch would point at one of its own ancestors: the tree would never end. */

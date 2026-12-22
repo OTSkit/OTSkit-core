@@ -245,7 +245,7 @@ Each `Branch` is `{ op, stamp }`: an operation applied to the message, and the n
 | `.branches` | The branches of this node |
 | `.add(op)` | Apply an operation; returns the node of the result (the existing one if the branch is already there) |
 | `.addAttestation(attestation)` | Add an attestation to this node. Validated; a repeated one is not added twice |
-| `.merge(other)` | Take in the attestations and branches of another tree with the same message |
+| `.merge(other)` | Take in the attestations and branches of another tree with the same message. If it fails, this tree is left as it was |
 | `.allAttestations()` | Every `{ msg, attestation }` pair in the tree |
 | `.getAttestations()` | Every attestation in the tree |
 | `.hasBitcoinAttestation()` | Whether the tree holds a Bitcoin attestation. Presence only: it verifies nothing, and it is `false` for a Litecoin-only proof |
@@ -290,7 +290,7 @@ An `Attestation` is a plain object told apart by `kind`: `PendingAttestation`,
 
 | Function | Description |
 |----------|-------------|
-| `makeMerkleTree(timestamps)` | Join timestamps under one root and return it. The timestamps passed in gain the branches that lead to the root |
+| `makeMerkleTree(timestamps)` | Join timestamps under one root and return it. The timestamps passed in gain the branches that lead to the root; if it fails, none of them changes |
 
 ### Verification
 
@@ -329,6 +329,7 @@ for people and may change in any release.
 | `OTS_VERIFICATION_FAILED` | The digest is not the merkle root of the header, or the header is not valid |
 | `OTS_EMPTY_TIMESTAMP` | A node with no attestations and no branches cannot be written |
 | `OTS_MERGE_FAILED` | The two timestamps do not have the same message |
+| `OTS_MERGE_BUDGET_EXCEEDED` | The merge would build far more than a read may: the other tree repeats shared nodes along millions of paths |
 | `OTS_TIMESTAMP_CYCLE` | A branch would lead back to one of its own ancestors |
 | `OTS_EMPTY_MERKLE_TREE` | `makeMerkleTree` got an empty list |
 | `OTS_WEAK_HASH` | A new proof with SHA-1 or RIPEMD-160 without the explicit option |
@@ -349,6 +350,13 @@ The last three report a wrong call, not a wrong file, and are not an `OtsError`:
   height, so for a proof carrying one it can write different bytes or refuse a payload that
   is accepted here.
 - **Depth.** A path holds at most 255 operations in a row, when reading and when writing.
+  `add` and `merge` on a node count from that node, not from the root it hangs from: a
+  merge deep inside a proof can succeed and leave the proof over the limit, and then the
+  proof refuses to be written with `OTS_TREE_TOO_DEEP`. Before merging what someone else
+  sent into a proof you keep, try it on a copy read from the proof's bytes.
+- **All or nothing.** `merge` and `makeMerkleTree` either finish or leave every timestamp
+  as it was. A merge makes one node per path and may spend what one read may, so a tree
+  that was read can always be merged.
 - **Cost of reading.** One read may spend 64 MiB: the bytes of every message its operations
   take and give, plus 512 for each operation and attestation. A proof made by a real tool
   spends about forty times its size, so one of 1 MiB fits; bytes crafted to build a tree of

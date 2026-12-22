@@ -114,6 +114,7 @@ const consumers = {
         case 'OTS_VERIFICATION_FAILED':
         case 'OTS_EMPTY_TIMESTAMP':
         case 'OTS_MERGE_FAILED':
+        case 'OTS_MERGE_BUDGET_EXCEEDED':
         case 'OTS_TIMESTAMP_CYCLE':
         case 'OTS_EMPTY_MERKLE_TREE':
         case 'OTS_WEAK_HASH':

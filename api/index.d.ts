@@ -13,7 +13,7 @@
  */
 type OtsErrorCode = KnownCode | (`OTS_${string}` & {});
 /** The codes this version raises. Closed, so a misspelt code inside the library does not compile. */
-type KnownCode = 'OTS_MALFORMED_DATA' | 'OTS_BAD_MAGIC' | 'OTS_TRUNCATED_STREAM' | 'OTS_DATA_TOO_LONG' | 'OTS_DATA_TOO_SHORT' | 'OTS_TREE_TOO_DEEP' | 'OTS_READ_BUDGET_EXCEEDED' | 'OTS_VARUINT_OVERFLOW' | 'OTS_TRAILING_GARBAGE' | 'OTS_UNKNOWN_OPERATION' | 'OTS_INVALID_URI' | 'OTS_UNSUPPORTED_VERSION' | 'OTS_OP_EXECUTION_FAILED' | 'OTS_MESSAGE_TOO_LONG' | 'OTS_RESULT_TOO_LONG' | 'OTS_VERIFICATION_FAILED' | 'OTS_EMPTY_TIMESTAMP' | 'OTS_MERGE_FAILED' | 'OTS_TIMESTAMP_CYCLE' | 'OTS_EMPTY_MERKLE_TREE' | 'OTS_WEAK_HASH' | 'OTS_INVALID_ARGUMENT' | 'OTS_OUT_OF_RANGE' | 'OTS_INTERNAL_ERROR';
+type KnownCode = 'OTS_MALFORMED_DATA' | 'OTS_BAD_MAGIC' | 'OTS_TRUNCATED_STREAM' | 'OTS_DATA_TOO_LONG' | 'OTS_DATA_TOO_SHORT' | 'OTS_TREE_TOO_DEEP' | 'OTS_READ_BUDGET_EXCEEDED' | 'OTS_VARUINT_OVERFLOW' | 'OTS_TRAILING_GARBAGE' | 'OTS_UNKNOWN_OPERATION' | 'OTS_INVALID_URI' | 'OTS_UNSUPPORTED_VERSION' | 'OTS_OP_EXECUTION_FAILED' | 'OTS_MESSAGE_TOO_LONG' | 'OTS_RESULT_TOO_LONG' | 'OTS_VERIFICATION_FAILED' | 'OTS_EMPTY_TIMESTAMP' | 'OTS_MERGE_FAILED' | 'OTS_MERGE_BUDGET_EXCEEDED' | 'OTS_TIMESTAMP_CYCLE' | 'OTS_EMPTY_MERKLE_TREE' | 'OTS_WEAK_HASH' | 'OTS_INVALID_ARGUMENT' | 'OTS_OUT_OF_RANGE' | 'OTS_INTERNAL_ERROR';
 /**
  * Base of every error class of this library. `name` and `code` are written out as literals in
  * each class, so they survive a minifier that renames the classes.
@@ -263,7 +263,10 @@ declare class Timestamp {
      * If the op (by content) already exists, returns the existing branch.
      */
     add(op: Op): Timestamp;
-    /** Absorbs the attestations and branches of `other` (same `msg`) into this timestamp. */
+    /**
+     * Absorbs the attestations and branches of `other` (same `msg`) into this timestamp.
+     * If it fails, this tree is left as it was.
+     */
     merge(other: Timestamp): void;
     /** All attestations in the tree with their node's msg (no data loss). */
     allAttestations(): Array<{
@@ -284,6 +287,7 @@ declare class Timestamp {
  * Builds a Merkle tree (Merkle-Mountain-Range) from a list of timestamps and
  * returns the root. The input timestamps are mutated in-place: once an
  * attestation is sealed at the root, every leaf holds the full path to it.
+ * If the batch fails, every timestamp is left as it was.
  *
  * The pairing algorithm is consensus-critical: do NOT change it. It reproduces
  * the MMR of the original `merkle.js` (each round pairs adjacent elements; an
