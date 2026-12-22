@@ -190,14 +190,15 @@ interface BlockHeader {
      * and mempool.space. It is the REVERSE of bytes 36..68 of the raw header.
      */
     readonly merkleroot: string;
-    /** Block timestamp (positive integer). */
+    /** Block time in Unix seconds, as its miner declared it: good to the day, not to the second. */
     readonly time: number;
 }
 /**
  * Verifies a 32-byte digest against the merkle root of a raw block header (80 bytes).
  * The merkle root is extracted from bytes 36..68 in Bitcoin's INTERNAL byte order (the
  * same one the OTS protocol uses internally), which is the REVERSE of the display order
- * of Bitcoin APIs (block explorers, `getblock` RPC). Returns the block timestamp on success.
+ * of Bitcoin APIs (block explorers, `getblock` RPC). Returns the block time on success: the one the
+ * miner declared, good to the day and not to the second.
  */
 declare function verifyAgainstRawHeader(digest: Uint8Array, rawHeader: Uint8Array): number;
 /**
@@ -205,7 +206,7 @@ declare function verifyAgainstRawHeader(digest: Uint8Array, rawHeader: Uint8Arra
  * explorer reports it in JSON. `digest` is the attestation message exactly as
  * `allAttestations()` returns it (internal byte order, the one `verifyAgainstRawHeader`
  * takes); `block.merkleroot` is the hex string in display order, and is reversed here.
- * Returns `block.time` on success; throws `VerificationError` on any mismatch.
+ * Returns `block.time` on success, which is the time the miner declared; throws `VerificationError` on any mismatch.
  */
 declare function verifyAgainstBlockheader(digest: Uint8Array, block: BlockHeader): number;
 

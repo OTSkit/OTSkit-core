@@ -121,7 +121,8 @@ for (const { msg, attestation } of proof.timestamp.allAttestations()) {
   if (header === undefined) continue;
   try {
     const time = verifyAgainstBlockheader(msg, header);
-    console.log(`Existed before ${new Date(time * 1000).toISOString()} (Bitcoin block ${attestation.height})`);
+    const day = new Date(time * 1000).toISOString().slice(0, 10);
+    console.log(`Bitcoin block ${attestation.height} attests existence as of ${day} UTC`);
   } catch (error) {
     if (!(error instanceof VerificationError)) throw error;
     console.log(`Bitcoin block ${attestation.height} does not confirm this proof`);
@@ -130,12 +131,16 @@ for (const { msg, attestation } of proof.timestamp.allAttestations()) {
 ```
 
 ```text
-Existed before 2015-05-28T15:41:18.000Z (Bitcoin block 358391)
+Bitcoin block 358391 attests existence as of 2015-05-28 UTC
 ```
 
-Only a line that says "Existed before" is a verification. If none is printed, this example verified
+Only a line that says "attests existence" is a verification. If none is printed, this example verified
 nothing: the proof may still be pending, be attested only on another chain, or name a block
 whose header you did not supply.
+The time of a block is the one its miner declared. Bitcoin only requires it to be later than
+the median of the eleven blocks before it and at most two hours ahead of the clock of the node
+that receives it, so it dates a proof to the day, not to the second. That is why the example
+prints the day, as the OpenTimestamps client does.
 An old proof whose file was hashed with SHA-1 or RIPEMD-160 is refused at step 1 with
 `OTS_WEAK_HASH`, unless you pass `{ allowWeakHashForLegacyInterop: true }` to `fromBytes`.
 `verifyAgainstRawHeader` does the same with the 80 raw bytes of a header. Neither checks
@@ -281,8 +286,8 @@ An `Attestation` is a plain object told apart by `kind`: `PendingAttestation`,
 
 | Function | Description |
 |----------|-------------|
-| `makePending(uri)` | A calendar has the message and will attest it later. Creating one contacts nobody |
-| `makeBitcoin(height)` | The message is the merkle root of the Bitcoin block at `height` |
+| `makePending(uri)` | A claim that the calendar at `uri` has the message and will attest it later. Creating one contacts nobody and checks nothing |
+| `makeBitcoin(height)` | A claim that the message is the merkle root of the Bitcoin block at `height`, until you verify it |
 | `makeLitecoin(height)` | The same, on Litecoin |
 | `makeUnknown(tag, payload)` | An attestation of a kind this version does not know, kept byte for byte |
 
@@ -296,10 +301,11 @@ An `Attestation` is a plain object told apart by `kind`: `PendingAttestation`,
 
 | Function | Description |
 |----------|-------------|
-| `verifyAgainstBlockheader(digest, header)` | Check the message of an attestation against a `BlockHeader`: `{ merkleroot, time }` as a node or an explorer prints them (hex in display order). Returns `time` |
+| `verifyAgainstBlockheader(digest, header)` | Check the message of an attestation against a `BlockHeader`: `{ merkleroot, time }` as a node or an explorer prints them (hex in display order). Returns `time`: the time the miner declared, good to the day |
 | `verifyAgainstRawHeader(digest, rawHeader)` | The same against the 80 raw bytes of a header. Returns its time |
 
-Both throw `VerificationError` on any mismatch. `digest` is the `msg` that
+Both throw `VerificationError` on any mismatch, and when the digest or the header is not
+what they take. `digest` is the `msg` that
 `allAttestations()` gives, untouched.
 
 ### Errors
@@ -320,25 +326,25 @@ for people and may change in any release.
 | `OTS_DATA_TOO_LONG` | A field is longer than the format allows |
 | `OTS_DATA_TOO_SHORT` | A field is shorter than the format allows |
 | `OTS_VARUINT_OVERFLOW` | A number in the file is too large |
-| `OTS_INVALID_URI` | The URI of a pending attestation is too long or has forbidden characters |
+| `OTS_INVALID_URI` | The URI of a pending attestation has forbidden characters or, when you create one, is longer than 1000 bytes (read from a file, a longer one is `OTS_DATA_TOO_LONG`) |
 | `OTS_TREE_TOO_DEEP` | More than 255 operations in a row, in a file or in a tree in memory |
 | `OTS_READ_BUDGET_EXCEEDED` | Reading the proof would take far more memory or work than its size accounts for |
 | `OTS_OP_EXECUTION_FAILED` | An operation could not be applied: `OpReverse` and `OpHexlify` refuse an empty message |
 | `OTS_MESSAGE_TOO_LONG` | The message is longer than the operation takes: 4096 bytes, or 2048 for `OpHexlify`, whose result is twice as long |
 | `OTS_RESULT_TOO_LONG` | The result of an operation exceeds 4096 bytes |
-| `OTS_VERIFICATION_FAILED` | The digest is not the merkle root of the header, or the header is not valid |
+| `OTS_VERIFICATION_FAILED` | The digest is not the merkle root of the header, or the digest or the header is not valid |
 | `OTS_EMPTY_TIMESTAMP` | A node with no attestations and no branches cannot be written |
-| `OTS_MERGE_FAILED` | The two timestamps do not have the same message |
+| `OTS_MERGE_FAILED` | The other value is not a `Timestamp`, or its message is not the same |
 | `OTS_MERGE_BUDGET_EXCEEDED` | The merge would build far more than a read may: the other tree repeats shared nodes along millions of paths |
 | `OTS_TIMESTAMP_CYCLE` | A branch would lead back to one of its own ancestors |
 | `OTS_EMPTY_MERKLE_TREE` | `makeMerkleTree` got an empty list |
 | `OTS_WEAK_HASH` | A new proof with SHA-1 or RIPEMD-160 without the explicit option |
-| `OTS_INVALID_ARGUMENT` | An argument of the wrong type. Thrown as a native `TypeError` |
-| `OTS_OUT_OF_RANGE` | A number out of range. Thrown as a native `RangeError` |
+| `OTS_INVALID_ARGUMENT` | An argument that is not what the function takes: usually the wrong type, also a message or a digest of the wrong length. Thrown as a native `TypeError` |
+| `OTS_OUT_OF_RANGE` | A value outside what the function takes: a block height that is not an integer from 0 to 2³² − 1, an attestation tag that is not 8 bytes, an argument or a payload too long. Thrown as a native `RangeError` |
 | `OTS_INTERNAL_ERROR` | A bug in this library. Thrown as a native `Error` |
 
-The last three report a wrong call, not a wrong file, and are not an `OtsError`: read
-`.code` on whatever you catch.
+The last three are not an `OtsError`: the first two report a wrong call, not a wrong file,
+and the third a bug here. Read `.code` on whatever you catch.
 
 ## Behaviour to rely on
 
@@ -380,7 +386,7 @@ The package is ESM only, and CommonJS code can still `require()` it:
 |----------|-------|
 | ES modules, bundlers | Nothing |
 | CommonJS on Node.js | Nothing (Node.js 22.12 prints an experimental warning until 22.13) |
-| TypeScript | Version 5.7 or later: the bytes this package returns are declared as never being on shared memory, so they go into Web Crypto or a blob without a cast |
+| TypeScript | Version 5.7 or later: the bytes this package returns are declared as never being on shared memory, so they go into Web Crypto or a blob without a cast. The byte fields of an attestation are the exception: copy them first |
 | TypeScript compiling to CommonJS | `module: "nodenext"` with TypeScript ≥ 5.8, or `module: "node20"` with ≥ 5.9. With `node16`, use `await import()` |
 | Jest in CommonJS mode | Node.js ≥ 24.9 and `NODE_OPTIONS=--experimental-vm-modules` |
 
@@ -407,4 +413,4 @@ To report a vulnerability, follow the [security policy](https://github.com/OTSki
 
 ## License
 
-MIT © OTSkit contributors — see [LICENSE](LICENSE).
+MIT © OTSkit — see [LICENSE](LICENSE).

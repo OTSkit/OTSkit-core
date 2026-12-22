@@ -1,7 +1,8 @@
 # Migrating from 0.2 to 1.0
 
-1.0 is the first version with a stable API. It reads and writes the same `.ots` files as 0.2;
-what changes is how you load the package and what it exports. The public API went from 58
+1.0 is the first version with a stable API. The `.ots` format is the same, and the files
+that real tools write are read as before; section 8 lists the unusual inputs that 0.2 treated
+differently. What changes most is how you load the package and what it exports. The public API went from 58
 exported values to 20. This guide is ordered by what you have to do. The code blocks are
 compiled against the package on every change.
 
@@ -47,8 +48,8 @@ file.timestamp.merge(Timestamp.deserialize(bytes, file.timestamp.msg));
 - `fromHash`, `fromBytes` and the constructor refuse SHA-1 and RIPEMD-160 for a **new** proof
   unless you pass `{ allowWeakHashForLegacyInterop: true }`. In 0.2 `fromHash` did not check.
   Reading an existing file needs no option.
-- `timestamp.msg`, `fileDigest()` and `op.arg` return copies, and attestations come back
-  frozen. Code that wrote into them to change the tree must use `add`, `addAttestation` and
+- `timestamp.msg`, `fileDigest()` and `op.arg` return copies, and the attestations a tree
+  hands out are frozen copies. Code that wrote into them to change the tree must use `add`, `addAttestation` and
   `merge` instead.
 - Inputs are validated. An attestation with a height out of range, a URI the format does not
   allow, or a tag that does not match its `kind` is refused when it is added, not when the
@@ -95,6 +96,12 @@ valid proof now fails.
 **Nothing checks the height for you.** `verifyBitcoinAttestation` compared the attestation's
 height with a number you passed in; a raw header carries no height. Fetch the header of the
 block at `attestation.height` from a source you trust, as `verifyBitcoin` does below.
+
+**The replacement of `verifyBitcoin` below does not throw.** The old method threw when the
+first Bitcoin attestation did not verify, or when there was none. The function below tries
+every one and returns `undefined` when none verifies: throw there if your code relied on it.
+The time it returns is the one the miner declared, good to the day and not to the second; a
+header whose `time` is above 2³² − 1 is now refused.
 
 ```ts
 import { VerificationError, verifyAgainstRawHeader } from '@otskit/core';
@@ -196,9 +203,10 @@ means bytes that could not be read as a proof.
 | 0.2 | Platform |
 |-----|----------|
 | `bytesToHex(bytes)` | `Buffer.from(bytes).toString('hex')` |
-| `hexToBytes(hex)` | `Uint8Array.from(Buffer.from(hex, 'hex'))`. It skips invalid input instead of throwing: validate first |
+| `hexToBytes(hex)` | `Uint8Array.from(Buffer.from(hex, 'hex'))`. It stops at the first invalid character instead of throwing: validate first |
 | `textToBytes(text)` / `bytesToText(bytes)` | `new TextEncoder().encode(text)` / `new TextDecoder('utf-8', { fatal: true }).decode(bytes)` |
 | `bytesEqual(a, b)` | `Buffer.from(a).equals(b)` |
+| `compareBytes(a, b)` | `Buffer.compare(a, b)` |
 | `randBytes(n)` | `crypto.getRandomValues(new Uint8Array(n))` |
 
 `serializeAttestation`, `deserializeAttestation`, `compareAttestations` and
@@ -213,5 +221,10 @@ means bytes that could not be read as a proof.
 - **The version byte** is one byte; 0.2 read it as a variable-length number.
 - **`keccak256`** (tag `0x67`) is now understood; 0.2 refused files that used it.
 - **Byte order when writing.** Branches are written in the order python-opentimestamps uses.
-  A file with sibling `append` or `prepend` branches of different lengths is written with
+  A file with sibling `append` or `prepend` branches of different lengths may be written with
   different bytes than 0.2 wrote; both are valid and equal as proofs.
+- **A pending attestation with an empty URI** is read; 0.2 refused the file.
+- **Cost of reading.** A file crafted to build a tree of gigabytes is refused with
+  `OTS_READ_BUDGET_EXCEEDED`; 0.2 read it. Files made by real tools are far below the limit.
+- **Bare trees.** `reverse` or `hexlify` applied to an empty message is refused
+  (`OTS_MALFORMED_DATA`); 0.2 read it. A `.ots` file never starts from an empty message.

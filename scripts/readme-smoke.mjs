@@ -124,7 +124,11 @@ try {
     assert.equal(status, 0, `${example.name} goes on after an attestation that does not verify: ${stderr}`);
     const lines = stdout.trimEnd().split('\n');
     assert.equal(lines.length, 2, `${example.name} reports both attestations: ${stdout}`);
-    assert.equal(lines.filter((line) => line.startsWith('Existed before')).length, 1, stdout);
+    // The time of a block is what its miner declared, good to the day and not to the second.
+    const attested = lines.filter((line) =>
+      /^Bitcoin block 358391 attests existence as of \d{4}-\d{2}-\d{2} UTC$/.test(line),
+    );
+    assert.equal(attested.length, 1, `${example.name} dates the proof to the day: ${stdout}`);
   }
 
   // The migration guide's replacements for the tree walks, on a pending attestation that
