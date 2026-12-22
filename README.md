@@ -340,6 +340,10 @@ The last three report a wrong call, not a wrong file, and are not an `OtsError`:
 - **Writing is deterministic, reading is tolerant.** A proof written by another tool can come
   back with different bytes after reading and writing it here: same proof, canonical order
   and minimal number encoding. If you identify a `.ots` file by its hash, keep the original bytes.
+- **Ethereum attestations.** The tag `30fe8087b5c7ead7` is read as an unknown attestation
+  and its payload is kept byte for byte. python-opentimestamps 0.5.0 parses it as a block
+  height, so for a proof carrying one it can write different bytes or refuse a payload that
+  is accepted here.
 - **Depth.** A path holds at most 255 operations in a row, when reading and when writing.
 - **Shared nodes.** A node that several branches reach is written once per path.
 - **Stability.** The exported names, their signatures and the meaning of each error code

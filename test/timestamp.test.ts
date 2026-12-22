@@ -946,3 +946,32 @@ describe('a timestamp owns its state', () => {
     expect(written(target)).toBe('f001aa000588960d73d719010105');
   });
 });
+
+describe('Timestamp — an Ethereum attestation is an unknown one, kept byte for byte (R4)', () => {
+  const rewritten = (hex: string): string =>
+    bytesToHex(Timestamp.deserialize(hexToBytes(hex), MSG32).serializeToBytes());
+
+  it('two of them in a node are written in the order of their payload bytes, whatever the order read', () => {
+    const height256First = 'ff0030fe8087b5c7ead70280020030fe8087b5c7ead702ff01';
+    expect(rewritten('ff0030fe8087b5c7ead702ff010030fe8087b5c7ead7028002')).toBe(height256First);
+    expect(rewritten(height256First)).toBe(height256First);
+  });
+
+  it('a padded height inside the payload is not rewritten', () => {
+    expect(rewritten('0030fe8087b5c7ead7028100')).toBe('0030fe8087b5c7ead7028100');
+  });
+
+  it('the same height written in two ways stays as two attestations', () => {
+    const both = 'ff0030fe8087b5c7ead701010030fe8087b5c7ead7028100';
+    expect(Timestamp.deserialize(hexToBytes(both), MSG32).attestations).toHaveLength(2);
+    expect(rewritten(both)).toBe(both);
+  });
+
+  it.each([
+    ['an empty payload', '0030fe8087b5c7ead700'],
+    ['a byte after the height', '0030fe8087b5c7ead7020100'],
+    ['a height above 32 bits', '0030fe8087b5c7ead7058080808010'],
+  ])('%s is read and written back', (_case, hex) => {
+    expect(rewritten(hex)).toBe(hex);
+  });
+});
