@@ -1,1 +1,3 @@
 *.ots binary
+# NIST response files keep the line endings they were published with.
+*.rsp -text
