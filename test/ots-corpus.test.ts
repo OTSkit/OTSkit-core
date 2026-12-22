@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
-import type { Timestamp } from '../src/timestamp.js';
+import { Timestamp } from '../src/timestamp.js';
 import { verifyAgainstBlockheader, verifyAgainstRawHeader, type Attestation } from '../src/notary.js';
 import { DeserializationError, VerificationError } from '../src/errors.js';
 import { hexToBytes, bytesToHex } from '../src/utils.js';
@@ -203,5 +203,85 @@ describe('corpus of real .ots files', () => {
     expect(reading).toThrow(DeserializationError);
     expect(reading).toThrow(expect.objectContaining({ code: reasons[file.path]!.code }));
     expect(reading).toThrow(reasons[file.path]!.message);
+  });
+});
+
+// What an application does to keep one calendar's path: it rebuilds the proof, node by node,
+// down to a single Bitcoin attestation. Only what the package exports is used.
+describe('a proof pruned to one Bitcoin attestation', () => {
+  interface Path {
+    height: number;
+    stamp: Timestamp;
+  }
+
+  /** Every path from `node` to one of its Bitcoin attestations, each as a new tree. */
+  const paths = (node: Timestamp): Path[] => [
+    ...node.attestations.flatMap((attestation) => {
+      if (attestation.kind !== 'bitcoin') return [];
+      const stamp = new Timestamp(node.msg);
+      stamp.addAttestation(attestation);
+      return [{ height: attestation.height, stamp }];
+    }),
+    ...node.branches.flatMap(({ op, stamp: below }) =>
+      paths(below).map((path) => {
+        const stamp = new Timestamp(node.msg);
+        stamp.add(op).merge(path.stamp);
+        return { height: path.height, stamp };
+      }),
+    ),
+  ];
+
+  const prune = (raw: Uint8Array) => {
+    const file = DetachedTimestampFile.deserialize(raw);
+    return paths(file.timestamp).map(({ height, stamp }) => ({
+      height,
+      bytes: new DetachedTimestampFile(file.fileHashOp, stamp, {
+        allowWeakHashForLegacyInterop: file.fileHashOp.tagName !== 'sha256',
+      }).serializeToBytes(),
+    }));
+  };
+
+  const withBitcoin = valid.filter((file) => file.attestations!.some(({ kind }) => kind === 'bitcoin'));
+
+  it.each(withBitcoin.filter((file) => file.attestations!.length === 1))(
+    '$path has nothing else, so pruning it gives the file back byte for byte',
+    (file) => {
+      const raw = read(file);
+      expect(prune(raw).map(({ bytes }) => bytesToHex(bytes))).toEqual([bytesToHex(raw)]);
+    },
+  );
+
+  it.each(withBitcoin.filter((file) => file.attestations!.length > 1))(
+    '$path keeps its digest and only the Bitcoin attestation, which still verifies',
+    (file) => {
+      const raw = read(file);
+      const expected = file.attestations!.filter(({ kind }) => kind === 'bitcoin');
+      const pruned = prune(raw);
+
+      expect(pruned).toHaveLength(expected.length);
+      for (const [index, { height, bytes }] of pruned.entries()) {
+        const reread = DetachedTimestampFile.deserialize(bytes);
+        expect(bytes.length).toBeLessThan(raw.length);
+        expect(reread.fileHashOp.tagName).toBe(file.fileHashOp);
+        expect(bytesToHex(reread.fileDigest())).toBe(file.fileDigest);
+        expect(attestationsOf(reread)).toEqual([describeExpected(expected[index]!)]);
+        const { msg } = reread.timestamp.allAttestations()[0]!;
+        expect(verifyAgainstRawHeader(msg, hexToBytes(headers[String(height)]!.header))).toBe(
+          expected[index]!.blockTime,
+        );
+      }
+    },
+  );
+
+  it.each(withBitcoin)('$path: pruning what was pruned changes nothing, and the proof read stays whole', (file) => {
+    const raw = read(file);
+    const whole = DetachedTimestampFile.deserialize(raw);
+    const before = bytesToHex(whole.serializeToBytes());
+
+    for (const { bytes } of prune(raw)) {
+      expect(prune(bytes).map((again) => bytesToHex(again.bytes))).toEqual([bytesToHex(bytes)]);
+    }
+    paths(whole.timestamp);
+    expect(bytesToHex(whole.serializeToBytes())).toBe(before);
   });
 });
