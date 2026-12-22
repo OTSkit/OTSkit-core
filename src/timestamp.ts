@@ -10,7 +10,7 @@ import {
   copyAttestation,
   parseAttestation,
 } from './notary.js';
-import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
+import { bytesEqual, bytesToHex, compareBytes, isBytes } from './utils.js';
 import {
   TreeTooDeepError,
   TimestampTooDeepError,
@@ -125,7 +125,7 @@ export class Timestamp {
   }
 
   constructor(msg: Uint8Array) {
-    if (!(msg instanceof Uint8Array)) {
+    if (!isBytes(msg)) {
       throw coded(new TypeError('Timestamp msg must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     if (msg.length > MAX_MSG_LENGTH) {
@@ -188,7 +188,7 @@ export class Timestamp {
    * A `.ots` file is read with `DetachedTimestampFile.deserialize`.
    */
   static deserialize(bytes: Uint8Array, initialMsg: Uint8Array): Timestamp {
-    if (!(bytes instanceof Uint8Array)) {
+    if (!isBytes(bytes)) {
       throw coded(new TypeError('Timestamp.deserialize expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     const ctx = new StreamDeserializationContext(bytes);

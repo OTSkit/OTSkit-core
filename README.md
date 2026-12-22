@@ -206,7 +206,8 @@ repository, `dist/index.d.ts` in the installed package. Everything is imported f
 `@otskit/core`; there are no subpaths.
 
 Bytes are always `Uint8Array` (a Node.js `Buffer` is one; an `ArrayBuffer` or an array is
-refused). Bytes you pass in are copied, and bytes you get back are copies.
+refused). One created in another realm, such as an iframe or a jsdom test sandbox, is accepted.
+Bytes you pass in are copied, and bytes you get back are copies.
 
 ### `DetachedTimestampFile`
 

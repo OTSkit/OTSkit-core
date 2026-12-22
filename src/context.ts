@@ -1,6 +1,6 @@
 // src/context.ts — internal reader and writer, not exported by the package.
 import { coded } from './coded.js';
-import { bytesEqual } from './utils.js';
+import { bytesEqual, isBytes } from './utils.js';
 import {
   TruncatedStreamError,
   OversizedDataError,
@@ -30,10 +30,11 @@ export class StreamDeserializationContext {
   #counter = 0;
 
   constructor(stream: Uint8Array) {
-    if (!(stream instanceof Uint8Array)) {
+    if (!isBytes(stream)) {
       throw coded(new TypeError('StreamDeserializationContext expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
-    this.#buffer = stream;
+    // A copy: the read does not depend on the caller's memory, which may be shared or of another realm.
+    this.#buffer = new Uint8Array(stream);
   }
 
   get counter(): number {
@@ -99,7 +100,7 @@ export class StreamDeserializationContext {
 
   /** Verifies the header magic number. */
   assertMagic(expectedMagic: Uint8Array): void {
-    if (!(expectedMagic instanceof Uint8Array)) {
+    if (!isBytes(expectedMagic)) {
       throw coded(new TypeError('assertMagic expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     const actual = this.read(expectedMagic.length);

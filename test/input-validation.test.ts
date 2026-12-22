@@ -1,6 +1,7 @@
 // test/input-validation.test.ts
 // What enters through the public API is checked at the door: nothing is written that
 // the reader refuses or reads back as something else, and a wrong type is an error, not a result.
+import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
@@ -19,7 +20,7 @@ import {
 } from '../src/notary.js';
 import { OpAppend, OpHexlify, OpKECCAK256, OpPrepend, OpReverse, OpRIPEMD160, OpSHA1, OpSHA256 } from '../src/ops.js';
 import { Timestamp, readTimestamp, writeTimestamp } from '../src/timestamp.js';
-import { textToBytes } from '../src/utils.js';
+import { bytesToHex, hexToBytes, textToBytes } from '../src/utils.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const bad = (value: unknown): any => value;
@@ -305,5 +306,108 @@ describe('a value of the wrong type is an error with a code, never a result', ()
 
   it('makeUnknown still builds what a hand-written unknown may hold', () => {
     expect(makeUnknown(OTHER, new Uint8Array(0)).payload.length).toBe(0);
+  });
+});
+
+// Another realm (an iframe, a jsdom or vm test sandbox) has its own Uint8Array constructor.
+describe('bytes of another realm are bytes (R3)', () => {
+  const foreign = (bytes: Uint8Array): Uint8Array =>
+    runInNewContext('new Uint8Array(bytes)', { bytes: [...bytes] }) as Uint8Array;
+  const hex = (bytes: Uint8Array) => bytesToHex(new Uint8Array(bytes));
+  const treeBytes = (stamp: Timestamp) => hex(stamp.serializeToBytes());
+  const withAttestation = (att: Attestation) => {
+    const stamp = new Timestamp(D32);
+    stamp.addAttestation(att);
+    return treeBytes(stamp);
+  };
+  const ARG = new Uint8Array([1, 2, 3]);
+  const BARE_TREE = new Timestamp(D32);
+  BARE_TREE.add(new OpSHA256()).addAttestation(makeBitcoin(5));
+  const TREE_BYTES = BARE_TREE.serializeToBytes();
+  // Block 358391, the one hello-world.txt.ots is attested in.
+  const ROOT = hexToBytes('007ee445d23ad061af4a36b809501fab1ac4f2d7e7a739817dd0cbb7ec661b8a');
+  const HEADER = new Uint8Array(80);
+  HEADER.set(ROOT, 36);
+  HEADER.set([0x5e, 0x39, 0x67, 0x55], 68);
+
+  const SAME_RESULT: ReadonlyArray<readonly [string, (wrap: (b: Uint8Array) => Uint8Array) => unknown]> = [
+    ['the message of a tree', (w) => hex(new Timestamp(w(D32)).msg)],
+    ['the digest of a file', (w) => hex(DetachedTimestampFile.fromHash(new OpSHA256(), w(D32)).fileDigest())],
+    ['the content of a file', (w) => hex(DetachedTimestampFile.fromBytes(new OpSHA256(), w(D32)).fileDigest())],
+    ['a bare tree', (w) => treeBytes(Timestamp.deserialize(w(TREE_BYTES), D32))],
+    ['the message a bare tree starts from', (w) => treeBytes(Timestamp.deserialize(TREE_BYTES, w(D32)))],
+    ['the argument of append', (w) => hex(new OpAppend(w(ARG)).call(D32))],
+    ['the argument of prepend', (w) => hex(new OpPrepend(w(ARG)).call(D32))],
+    ...[
+      new OpAppend(ARG),
+      new OpPrepend(ARG),
+      new OpReverse(),
+      new OpHexlify(),
+      new OpSHA1(),
+      new OpRIPEMD160(),
+      new OpSHA256(),
+      new OpKECCAK256(),
+    ].map(
+      (op) =>
+        [`the message ${op.tagName} applies to`, (w: (b: Uint8Array) => Uint8Array) => hex(op.call(w(D32)))] as const,
+    ),
+    ['the tag of an unknown attestation', (w) => withAttestation(makeUnknown(w(OTHER), ARG))],
+    ['the payload of an unknown attestation', (w) => withAttestation(makeUnknown(OTHER, w(ARG)))],
+    [
+      'the tag of a hand-written Bitcoin attestation',
+      (w) => withAttestation({ kind: 'bitcoin', tag: w(BITCOIN), height: 5 }),
+    ],
+    [
+      'the tag of a hand-written Litecoin attestation',
+      (w) => withAttestation({ kind: 'litecoin', tag: w(LITECOIN), height: 5 }),
+    ],
+    [
+      'the tag and URI of a hand-written pending attestation',
+      (w) =>
+        withAttestation({
+          kind: 'pending',
+          tag: w(PENDING),
+          uri: 'https://a.example',
+          uriBytes: w(textToBytes('https://a.example')),
+        }),
+    ],
+    [
+      'the tag and payload of a hand-written unknown attestation',
+      (w) => withAttestation({ kind: 'unknown', tag: w(OTHER), payload: w(ARG) }),
+    ],
+    ['the digest checked against a raw header', (w) => verifyAgainstRawHeader(w(ROOT), HEADER)],
+    ['the raw header a digest is checked against', (w) => verifyAgainstRawHeader(ROOT, w(HEADER))],
+    [
+      'the digest checked against a block',
+      (w) => verifyAgainstBlockheader(w(ROOT), { merkleroot: bytesToHex(ROOT.slice().reverse()), time: 1432827678 }),
+    ],
+  ];
+
+  it.each(SAME_RESULT)('%s gives the same result from another realm', (_rule, run) => {
+    expect(run(foreign)).toEqual(run((bytes) => bytes));
+  });
+});
+
+describe('only a real Uint8Array is bytes (R3)', () => {
+  const NOT_BYTES: ReadonlyArray<readonly [string, unknown]> = [
+    ['an ArrayBuffer', new ArrayBuffer(32)],
+    ['a DataView', new DataView(new ArrayBuffer(32))],
+    ['a Uint16Array', new Uint16Array(16)],
+    ['a Uint8ClampedArray', new Uint8ClampedArray(32)],
+    ['a Uint16Array of another realm', runInNewContext('new Uint16Array(16)')],
+    ['a plain array', Array(32).fill(0)],
+    ['an object that names itself Uint8Array', { [Symbol.toStringTag]: 'Uint8Array', length: 32 }],
+  ];
+
+  it.each(NOT_BYTES)('%s is refused', (_rule, value) => {
+    const error = thrown(() => new Timestamp(bad(value)));
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error?.code).toBe('OTS_INVALID_ARGUMENT');
+  });
+
+  it('an object that borrows the Uint8Array prototype is refused with a code', () => {
+    const error = thrown(() => new Timestamp(bad(Object.create(Uint8Array.prototype))));
+    expect(error).toBeInstanceOf(TypeError);
+    expect(error?.code).toBe('OTS_INVALID_ARGUMENT');
   });
 });

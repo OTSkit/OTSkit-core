@@ -406,3 +406,29 @@ describe('an empty message', () => {
     expect(bytesToHex(make().call(new Uint8Array(0)))).toBe(expected);
   });
 });
+
+describe('the tag of an operation is the one the format defines (R3)', () => {
+  const tags = [
+    ['OpAppend', OpAppend, 0xf0],
+    ['OpPrepend', OpPrepend, 0xf1],
+    ['OpReverse', OpReverse, 0xf2],
+    ['OpHexlify', OpHexlify, 0xf3],
+    ['OpSHA1', OpSHA1, 0x02],
+    ['OpRIPEMD160', OpRIPEMD160, 0x03],
+    ['OpSHA256', OpSHA256, 0x08],
+    ['OpKECCAK256', OpKECCAK256, 0x67],
+  ] as const;
+
+  it.each(tags)('%s.TAG cannot be written or redefined, and keeps its value', (_name, ctor, tag) => {
+    expect(Object.getOwnPropertyDescriptor(ctor, 'TAG')).toEqual({
+      value: tag,
+      writable: false,
+      enumerable: true,
+      configurable: false,
+    });
+    expect(() => {
+      (ctor as { TAG: number }).TAG = 0x99;
+    }).toThrow(TypeError);
+    expect(ctor.TAG).toBe(tag);
+  });
+});

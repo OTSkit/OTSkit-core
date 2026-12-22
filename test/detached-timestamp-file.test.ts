@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from 'vitest';
 import { DetachedTimestampFile } from '../src/detached-timestamp-file.js';
 import { OpSHA256, OpSHA1, OpRIPEMD160, OpReverse } from '../src/ops.js';
@@ -362,5 +363,22 @@ describe('a detached timestamp file owns its state', () => {
     file.timestamp.msg[1] = 0x55;
     expect(bytesToHex(bytes)).toBe(CANONICAL_OTS_HEX);
     expect(bytesToHex(file.serializeToBytes())).toBe(CANONICAL_OTS_HEX);
+  });
+});
+
+// Another realm (an iframe, a jsdom or vm test sandbox) has its own Uint8Array: same bytes,
+// another constructor, so `instanceof Uint8Array` is false for them here.
+describe('DetachedTimestampFile — bytes created in another realm (R3)', () => {
+  it('a .ots in a Uint8Array of another realm is read, rewritten identically and answered with bytes of this realm', () => {
+    const foreign = runInNewContext('new Uint8Array(bytes)', {
+      bytes: [...hexToBytes(CANONICAL_OTS_HEX)],
+    }) as Uint8Array;
+    expect(foreign instanceof Uint8Array).toBe(false);
+
+    const dtf = DetachedTimestampFile.deserialize(foreign);
+
+    expect(bytesToHex(dtf.serializeToBytes())).toBe(CANONICAL_OTS_HEX);
+    expect(dtf.fileDigest()).toBeInstanceOf(Uint8Array);
+    expect(dtf.serializeToBytes()).toBeInstanceOf(Uint8Array);
   });
 });

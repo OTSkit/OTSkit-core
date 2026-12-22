@@ -1,6 +1,22 @@
 import { coded } from './coded.js';
 // src/utils.ts — internal helpers, not exported by the package.
 
+// The getter is taken off its prototype on purpose, to be called on any value.
+// eslint-disable-next-line @typescript-eslint/unbound-method
+const typedArrayName = Object.getOwnPropertyDescriptor(
+  Object.getPrototypeOf(Uint8Array.prototype) as object,
+  Symbol.toStringTag,
+)!.get as (this: unknown) => unknown;
+
+/**
+ * True for a Uint8Array of any realm (a Node.js Buffer is one). `instanceof` fails for bytes
+ * made in an iframe or a test sandbox and passes for an object that borrows the prototype;
+ * this reads the type the engine recorded (ECMA-262, get %TypedArray%.prototype[@@toStringTag]).
+ */
+export function isBytes(value: unknown): value is Uint8Array {
+  return typedArrayName.call(value) === 'Uint8Array';
+}
+
 const HEX_RE = /^[0-9a-fA-F]*$/;
 
 /** Converts a hex string into bytes. Requires even length and hex digits only. */

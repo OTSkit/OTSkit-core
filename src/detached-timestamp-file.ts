@@ -1,4 +1,5 @@
 // src/detached-timestamp-file.ts
+import { isBytes } from './utils.js';
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { type FileHashOp, OpSHA1, OpRIPEMD160, hashFile, isFileHashOp, readOp, writeOp } from './ops.js';
@@ -93,7 +94,7 @@ export class DetachedTimestampFile {
    * drops the 4 input types of the original and the `Array.from(ArrayBuffer) → []` bug).
    */
   static deserialize(input: Uint8Array): DetachedTimestampFile {
-    if (!(input instanceof Uint8Array)) {
+    if (!isBytes(input)) {
       throw coded(new TypeError('DetachedTimestampFile.deserialize expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     const ctx = new StreamDeserializationContext(input);

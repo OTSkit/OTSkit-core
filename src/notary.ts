@@ -2,7 +2,7 @@
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { DeserializationError, InvalidUriError, VerificationError } from './errors.js';
-import { bytesEqual, compareBytes, textToBytes, hexToBytes } from './utils.js';
+import { bytesEqual, compareBytes, textToBytes, hexToBytes, isBytes } from './utils.js';
 
 const TAG_SIZE = 8;
 const MAX_PAYLOAD_SIZE = 8192;
@@ -120,7 +120,7 @@ export function makeLitecoin(height: number): LitecoinAttestation {
 }
 
 export function makeUnknown(tag: Uint8Array, payload: Uint8Array): UnknownAttestation {
-  if (!(tag instanceof Uint8Array) || tag.length !== TAG_SIZE) {
+  if (!isBytes(tag) || tag.length !== TAG_SIZE) {
     throw coded(new RangeError('unknown attestation tag must be exactly 8 bytes'), 'OTS_OUT_OF_RANGE');
   }
   // Invariant `compareAttestations` relies on: a known tag never belongs to an
@@ -129,7 +129,7 @@ export function makeUnknown(tag: Uint8Array, payload: Uint8Array): UnknownAttest
   if (bytesEqual(tag, PENDING_TAG) || bytesEqual(tag, BITCOIN_TAG) || bytesEqual(tag, LITECOIN_TAG)) {
     throw coded(new RangeError('unknown attestation tag must not be a known attestation tag'), 'OTS_OUT_OF_RANGE');
   }
-  if (!(payload instanceof Uint8Array)) {
+  if (!isBytes(payload)) {
     throw coded(new TypeError('unknown attestation payload must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
   }
   checkPayloadSize(payload);
@@ -156,7 +156,7 @@ export function copyAttestation(att: Attestation): Attestation {
 
 /** The tag of a known kind is fixed: the reader tells kinds apart by these 8 bytes alone. */
 function checkTag(tag: Uint8Array, expected: Uint8Array, kind: string): void {
-  if (!(tag instanceof Uint8Array) || !bytesEqual(tag, expected)) {
+  if (!isBytes(tag) || !bytesEqual(tag, expected)) {
     throw coded(new TypeError(`a ${kind} attestation must carry the ${kind} tag`), 'OTS_INVALID_ARGUMENT');
   }
 }
@@ -175,7 +175,7 @@ export function parseAttestation(att: Attestation): Attestation {
   switch (att.kind) {
     case 'pending': {
       checkTag(att.tag, PENDING_TAG, att.kind);
-      if (!(att.uriBytes instanceof Uint8Array)) {
+      if (!isBytes(att.uriBytes)) {
         throw coded(new TypeError('pending attestation uriBytes must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
       }
       if (decodeAndValidateUri(att.uriBytes) !== att.uri) {
@@ -298,9 +298,9 @@ export interface BlockHeader {
 
 /** A verifier only ever fails with `VerificationError`, also when it is handed the wrong type. */
 function checkDigest(digest: Uint8Array): void {
-  if (!(digest instanceof Uint8Array) || digest.length !== MERKLEROOT_SIZE) {
+  if (!isBytes(digest) || digest.length !== MERKLEROOT_SIZE) {
     throw new VerificationError(
-      `expected digest of ${MERKLEROOT_SIZE} bytes; got ${digest instanceof Uint8Array ? digest.length : 'non-Uint8Array'}`,
+      `expected digest of ${MERKLEROOT_SIZE} bytes; got ${isBytes(digest) ? digest.length : 'non-Uint8Array'}`,
     );
   }
 }
@@ -313,9 +313,9 @@ function checkDigest(digest: Uint8Array): void {
  */
 export function verifyAgainstRawHeader(digest: Uint8Array, rawHeader: Uint8Array): number {
   checkDigest(digest);
-  if (!(rawHeader instanceof Uint8Array) || rawHeader.length !== BLOCK_HEADER_SIZE) {
+  if (!isBytes(rawHeader) || rawHeader.length !== BLOCK_HEADER_SIZE) {
     throw new VerificationError(
-      `expected raw block header of ${BLOCK_HEADER_SIZE} bytes; got ${rawHeader instanceof Uint8Array ? rawHeader.length : 'non-Uint8Array'}`,
+      `expected raw block header of ${BLOCK_HEADER_SIZE} bytes; got ${isBytes(rawHeader) ? rawHeader.length : 'non-Uint8Array'}`,
     );
   }
   const merkleRootInternal = rawHeader.subarray(MERKLEROOT_OFFSET, MERKLEROOT_OFFSET + MERKLEROOT_SIZE);

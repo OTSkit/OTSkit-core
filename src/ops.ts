@@ -2,7 +2,7 @@
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { MessageTooLongError, OpExecutionError, ResultTooLongError, UnknownOperationError } from './errors.js';
-import { bytesEqual, bytesToHex, textToBytes } from './utils.js';
+import { bytesEqual, bytesToHex, textToBytes, isBytes } from './utils.js';
 import { sha1, sha256, ripemd160, keccak256 } from './hashes/index.js';
 
 const MAX_RESULT_LENGTH = 4096;
@@ -17,7 +17,7 @@ function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
 }
 
 function checkMsg(msg: Uint8Array, maxLength = MAX_MSG_LENGTH): void {
-  if (!(msg instanceof Uint8Array)) {
+  if (!isBytes(msg)) {
     throw coded(new TypeError('an operation applies to a Uint8Array'), 'OTS_INVALID_ARGUMENT');
   }
   if (msg.length > maxLength) {
@@ -66,7 +66,7 @@ export abstract class OpBinary extends Op {
 
   constructor(arg: Uint8Array) {
     super();
-    if (!(arg instanceof Uint8Array)) {
+    if (!isBytes(arg)) {
       throw coded(new TypeError('OpBinary arg must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
     // What the reader accepts: an op outside this range would be written and never read back.
@@ -283,7 +283,7 @@ export function isFileHashOp(op: unknown): op is FileHashOp {
  * @internal
  */
 export function hashFile(op: FileHashOp, data: Uint8Array): Uint8Array {
-  if (!(data instanceof Uint8Array)) {
+  if (!isBytes(data)) {
     throw coded(new TypeError('the file content must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
   }
   return FILE_HASHES.get(Object.getPrototypeOf(op) as object)!(data);
@@ -312,6 +312,14 @@ export function buildTagTable(entries: ReadonlyArray<readonly [number, OpFactory
   return map;
 }
 
+const BUILT_IN_OPS = [OpAppend, OpPrepend, OpReverse, OpHexlify, OpSHA1, OpRIPEMD160, OpSHA256, OpKECCAK256];
+
+// `static readonly` only holds at compile time: a write to `OpSHA256.TAG` would change the
+// byte every later operation writes. The tags are constants of the format.
+for (const ctor of BUILT_IN_OPS) {
+  Object.defineProperty(ctor, 'TAG', { writable: false, configurable: false });
+}
+
 const OP_BY_TAG: ReadonlyMap<number, OpFactory> = buildTagTable([
   [OpAppend.TAG, binary(OpAppend)],
   [OpPrepend.TAG, binary(OpPrepend)],
@@ -323,11 +331,7 @@ const OP_BY_TAG: ReadonlyMap<number, OpFactory> = buildTagTable([
   [OpKECCAK256.TAG, unary(OpKECCAK256)],
 ]);
 
-const BUILT_IN = new Set<object>(
-  [OpAppend, OpPrepend, OpReverse, OpHexlify, OpSHA1, OpRIPEMD160, OpSHA256, OpKECCAK256].map(
-    (ctor) => ctor.prototype as object,
-  ),
-);
+const BUILT_IN = new Set<object>(BUILT_IN_OPS.map((ctor) => ctor.prototype as object));
 
 /**
  * True for one of the eight operations of the format. An object of any other class, also one
