@@ -318,7 +318,7 @@ for people and may change in any release.
 | `OTS_VARUINT_OVERFLOW` | A number in the file is too large |
 | `OTS_INVALID_URI` | The URI of a pending attestation is too long or has forbidden characters |
 | `OTS_TREE_TOO_DEEP` | More than 255 operations in a row, in a file or in a tree in memory |
-| `OTS_OP_EXECUTION_FAILED` | An operation could not be applied |
+| `OTS_OP_EXECUTION_FAILED` | An operation could not be applied: `OpReverse` and `OpHexlify` refuse an empty message |
 | `OTS_MESSAGE_TOO_LONG` | The message is longer than the operation takes: 4096 bytes, or 2048 for `OpHexlify`, whose result is twice as long |
 | `OTS_RESULT_TOO_LONG` | The result of an operation exceeds 4096 bytes |
 | `OTS_VERIFICATION_FAILED` | The digest is not the merkle root of the header, or the header is not valid |

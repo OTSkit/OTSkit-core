@@ -1,7 +1,7 @@
 // src/ops.ts
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { MessageTooLongError, ResultTooLongError, UnknownOperationError } from './errors.js';
+import { MessageTooLongError, OpExecutionError, ResultTooLongError, UnknownOperationError } from './errors.js';
 import { bytesEqual, bytesToHex, textToBytes } from './utils.js';
 import { sha1, sha256, ripemd160, keccak256 } from './hashes/index.js';
 
@@ -23,6 +23,14 @@ function checkMsg(msg: Uint8Array, maxLength = MAX_MSG_LENGTH): void {
   if (msg.length > maxLength) {
     throw new MessageTooLongError(`message length ${msg.length} exceeds ${maxLength}`);
   }
+}
+
+/**
+ * As python-opentimestamps does: reverse and hexlify of nothing give the message back, which
+ * would make a node its own child in the commitment graph.
+ */
+function checkNotEmpty(msg: Uint8Array, tagName: string): void {
+  if (msg.length === 0) throw new OpExecutionError(`cannot ${tagName} an empty message`);
 }
 
 function checkResult(result: Uint8Array): Uint8Array {
@@ -135,6 +143,7 @@ export class OpReverse extends OpUnary {
 
   override call(msg: Uint8Array): Uint8Array {
     checkMsg(msg);
+    checkNotEmpty(msg, this.tagName);
     const r = new Uint8Array(msg.length);
     for (let i = 0; i < msg.length; i++) r[i] = msg[msg.length - 1 - i]!;
     return checkResult(r);
@@ -159,6 +168,7 @@ export class OpHexlify extends OpUnary {
   override call(msg: Uint8Array): Uint8Array {
     // The result is twice the size of the message; the message limit is half.
     checkMsg(msg, MAX_RESULT_LENGTH / 2);
+    checkNotEmpty(msg, this.tagName);
     return checkResult(textToBytes(bytesToHex(msg)));
   }
 

@@ -4,6 +4,8 @@ import {
   DetachedTimestampFile,
   OtsError,
   OpAppend,
+  OpHexlify,
+  OpReverse,
   OpSHA1,
   OpSHA256,
   Timestamp,
@@ -167,5 +169,40 @@ describe('a tree and a file are written and read as bytes only', () => {
     });
     const file = DetachedTimestampFile.fromBytes(new OpSHA1(), content, { allowWeakHashForLegacyInterop: true });
     expect(file.fileDigest()).toHaveLength(20);
+  });
+});
+
+describe('an empty message under reverse or hexlify', () => {
+  const empty = new Uint8Array(0);
+  const one = new Uint8Array([7]);
+
+  it.each([
+    ['reverse', () => new OpReverse()],
+    ['hexlify', () => new OpHexlify()],
+  ] as const)('%s cannot be added to a node with an empty message, and the node keeps no branch', (_name, make) => {
+    const stamp = new Timestamp(empty);
+    expect(codeOf(() => stamp.add(make()))).toMatchObject({ code: 'OTS_OP_EXECUTION_FAILED' });
+    expect(stamp.branches).toHaveLength(0);
+  });
+
+  it.each([
+    ['reverse', () => new OpReverse()],
+    ['hexlify', () => new OpHexlify()],
+  ] as const)('a tree with %s is read over one byte and refused over none', (_name, make) => {
+    const stamp = new Timestamp(one);
+    stamp.add(make()).addAttestation(makeBitcoin(1));
+    const bytes = stamp.serializeToBytes();
+    expect(Timestamp.deserialize(bytes, one).equals(stamp)).toBe(true);
+    const error = codeOf(() => Timestamp.deserialize(bytes, empty));
+    expect(error).toBeInstanceOf(DeserializationError);
+    expect(error).toMatchObject({ code: 'OTS_MALFORMED_DATA', cause: { code: 'OTS_OP_EXECUTION_FAILED' } });
+  });
+
+  it('a tree that hashes an empty message is read and written back', () => {
+    const stamp = new Timestamp(empty);
+    stamp.addAttestation(makeBitcoin(1));
+    stamp.add(new OpSHA256()).addAttestation(makeBitcoin(2));
+    const bytes = stamp.serializeToBytes();
+    expect(Timestamp.deserialize(bytes, empty).serializeToBytes()).toEqual(bytes);
   });
 });

@@ -18,6 +18,7 @@ import {
 } from '../src/ops.js';
 import { OpKECCAK256 } from '../src/index.js';
 import {
+  OpExecutionError,
   ResultTooLongError,
   MessageTooLongError,
   UnknownOperationError,
@@ -35,6 +36,15 @@ const out = (op: Op) => {
   writeOp(c, op);
   return Array.from(c.getOutput());
 };
+
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected a throw');
+}
 
 describe('OpAppend', () => {
   it('TAG y tagName', () => {
@@ -99,6 +109,14 @@ describe('OpReverse', () => {
   it('serialize → [tag]', () => {
     expect(out(new OpReverse())).toEqual([0xf2]);
   });
+  it('an empty message is refused: the result would be the message itself', () => {
+    const error = thrownBy(() => new OpReverse().call(new Uint8Array(0)));
+    expect(error).toBeInstanceOf(OpExecutionError);
+    expect(error).toMatchObject({ code: 'OTS_OP_EXECUTION_FAILED' });
+  });
+  it('a one-byte message is reversed to itself', () => {
+    expect(Array.from(new OpReverse().call(new Uint8Array([7])))).toEqual([7]);
+  });
   it('equals solo por tipo', () => {
     expect(new OpReverse().equals(new OpReverse())).toBe(true);
     expect(new OpReverse().equals(new OpHexlify())).toBe(false);
@@ -114,6 +132,11 @@ describe('OpHexlify', () => {
   });
   it('serialize → [tag]', () => {
     expect(out(new OpHexlify())).toEqual([0xf3]);
+  });
+  it('an empty message is refused: the result would be the message itself', () => {
+    const error = thrownBy(() => new OpHexlify().call(new Uint8Array(0)));
+    expect(error).toBeInstanceOf(OpExecutionError);
+    expect(error).toMatchObject({ code: 'OTS_OP_EXECUTION_FAILED' });
   });
   it('rejects messages > 2048 bytes (own limit)', () => {
     expect(() => new OpHexlify().call(new Uint8Array(2049))).toThrow(/exceeds/);
@@ -369,4 +392,17 @@ describe('an operation cannot be changed after it is built', () => {
       expect(op.tag).toBe(tag);
     });
   }
+});
+
+describe('an empty message', () => {
+  it.each([
+    ['append', () => new OpAppend(new Uint8Array([1])), '01'],
+    ['prepend', () => new OpPrepend(new Uint8Array([1])), '01'],
+    ['sha1', () => new OpSHA1(), 'da39a3ee5e6b4b0d3255bfef95601890afd80709'],
+    ['ripemd160', () => new OpRIPEMD160(), '9c1185a5c5e9fc54612808977ee8f548b2258d31'],
+    ['sha256', () => new OpSHA256(), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'],
+    ['keccak256', () => new OpKECCAK256(), 'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470'],
+  ] as const)('%s takes it, as python-opentimestamps does', (_name, make, expected) => {
+    expect(bytesToHex(make().call(new Uint8Array(0)))).toBe(expected);
+  });
 });
