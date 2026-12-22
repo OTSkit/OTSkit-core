@@ -4,11 +4,10 @@
 // synchronous TypeScript. NOT SHA3-256: same Keccak-f[1600] permutation, rate and
 // capacity (FIPS 202), but the padding starts with 0x01 instead of 0x06.
 //
-// ponytail: 64-bit lanes as BigInt — the simplest form of the spec, a few ms for the
-// 4096-byte maximum an op receives. Split lanes into 32-bit halves if this ever
-// hashes whole files.
+// Each 64-bit lane is two 32-bit words (low, then high), so the engine stays in 32-bit
+// integer arithmetic: a proof may ask for thousands of these, and BigInt lanes took
+// about a millisecond for each 4096-byte message.
 const RATE = 136; // bytes per block: (1600 - 2 * 256) / 8
-const MASK = (1n << 64n) - 1n;
 
 const ROUND_CONSTANTS = [
   0x0000000000000001n,
@@ -37,34 +36,69 @@ const ROUND_CONSTANTS = [
   0x8000000080008008n,
 ];
 
-const rol = (x: bigint, n: number): bigint => ((x << BigInt(n)) | (x >> BigInt(64 - n))) & MASK;
+const RC_LOW = Uint32Array.from(ROUND_CONSTANTS, (rc) => Number(rc & 0xffffffffn));
+const RC_HIGH = Uint32Array.from(ROUND_CONSTANTS, (rc) => Number(rc >> 32n));
 
-/** Keccak-f[1600] in place. Lane (x, y) lives at index x + 5 * y. */
-function permute(s: bigint[]): void {
-  for (const rc of ROUND_CONSTANTS) {
+/** Where each lane goes in ρ and π (as a word index) and how far it is rotated, in the order the walk visits them. */
+const PI: number[] = [];
+const RHO: number[] = [];
+for (let t = 0, x = 1, y = 0; t < 24; t++) {
+  [x, y] = [y, (2 * x + 3 * y) % 5];
+  PI.push(2 * (x + 5 * y));
+  RHO.push((((t + 1) * (t + 2)) / 2) % 64); // never 0 nor 32
+}
+
+/** Keccak-f[1600] in place. Lane (x, y) is the words 2 * (x + 5 * y) (low) and the next one (high). */
+function permute(s: Uint32Array): void {
+  const c = new Uint32Array(10);
+  for (let round = 0; round < 24; round++) {
     // θ
-    const c = [0, 1, 2, 3, 4].map((x) => s[x]! ^ s[x + 5]! ^ s[x + 10]! ^ s[x + 15]! ^ s[x + 20]!);
-    for (let x = 0; x < 5; x++) {
-      const d = c[(x + 4) % 5]! ^ rol(c[(x + 1) % 5]!, 1);
-      for (let y = 0; y < 25; y += 5) s[x + y] = s[x + y]! ^ d;
+    for (let i = 0; i < 10; i++) c[i] = s[i]! ^ s[i + 10]! ^ s[i + 20]! ^ s[i + 30]! ^ s[i + 40]!;
+    for (let x = 0; x < 10; x += 2) {
+      const low = c[(x + 2) % 10]!;
+      const high = c[((x + 2) % 10) + 1]!;
+      const dLow = c[(x + 8) % 10]! ^ ((low << 1) | (high >>> 31));
+      const dHigh = c[((x + 8) % 10) + 1]! ^ ((high << 1) | (low >>> 31));
+      for (let y = 0; y < 50; y += 10) {
+        s[x + y]! ^= dLow;
+        s[x + y + 1]! ^= dHigh;
+      }
     }
     // ρ and π
-    let x = 1;
-    let y = 0;
-    let current = s[1]!;
+    let low = s[2]!;
+    let high = s[3]!;
     for (let t = 0; t < 24; t++) {
-      [x, y] = [y, (2 * x + 3 * y) % 5];
-      const next = s[x + 5 * y]!;
-      s[x + 5 * y] = rol(current, (((t + 1) * (t + 2)) / 2) % 64);
-      current = next;
+      const to = PI[t]!;
+      const nextLow = s[to]!;
+      const nextHigh = s[to + 1]!;
+      const r = RHO[t]!;
+      if (r < 32) {
+        s[to] = (low << r) | (high >>> (32 - r));
+        s[to + 1] = (high << r) | (low >>> (32 - r));
+      } else {
+        s[to] = (high << (r - 32)) | (low >>> (64 - r));
+        s[to + 1] = (low << (r - 32)) | (high >>> (64 - r));
+      }
+      low = nextLow;
+      high = nextHigh;
     }
     // χ
-    for (let row = 0; row < 25; row += 5) {
-      const t = s.slice(row, row + 5);
-      for (let i = 0; i < 5; i++) s[row + i] = t[i]! ^ ((t[(i + 1) % 5]! ^ MASK) & t[(i + 2) % 5]!);
+    for (let i = 0; i < 50; i += i % 10 === 1 ? 9 : 1) {
+      // One half (low or high) of the five lanes of a row.
+      const a0 = s[i]!;
+      const a1 = s[i + 2]!;
+      const a2 = s[i + 4]!;
+      const a3 = s[i + 6]!;
+      const a4 = s[i + 8]!;
+      s[i] = a0 ^ (~a1 & a2);
+      s[i + 2] = a1 ^ (~a2 & a3);
+      s[i + 4] = a2 ^ (~a3 & a4);
+      s[i + 6] = a3 ^ (~a4 & a0);
+      s[i + 8] = a4 ^ (~a0 & a1);
     }
     // ι
-    s[0] = s[0]! ^ rc;
+    s[0]! ^= RC_LOW[round]!;
+    s[1]! ^= RC_HIGH[round]!;
   }
 }
 
@@ -77,14 +111,14 @@ export function keccak256(msg: Uint8Array): Uint8Array<ArrayBuffer> {
   padded[padded.length - 1]! |= 0x80;
   const dv = new DataView(padded.buffer);
 
-  const state = new Array<bigint>(25).fill(0n);
+  const state = new Uint32Array(50);
   for (let off = 0; off < padded.length; off += RATE) {
-    for (let i = 0; i < RATE / 8; i++) state[i] = state[i]! ^ dv.getBigUint64(off + i * 8, true);
+    for (let i = 0; i < RATE / 4; i++) state[i]! ^= dv.getUint32(off + i * 4, true);
     permute(state);
   }
 
   const out = new Uint8Array(32);
   const odv = new DataView(out.buffer);
-  for (let i = 0; i < 4; i++) odv.setBigUint64(i * 8, state[i]!, true);
+  for (let i = 0; i < 8; i++) odv.setUint32(i * 4, state[i]!, true);
   return out;
 }
