@@ -1,20 +1,10 @@
-// src/index.ts
-export * from './errors.js';
-export * from './utils.js';
-export { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-export {
-  Op,
-  OpBinary,
-  OpUnary,
-  CryptOp,
-  OpAppend,
-  OpPrepend,
-  OpReverse,
-  OpHexlify,
-  OpSHA1,
-  OpRIPEMD160,
-  OpSHA256,
-} from './ops.js';
+// src/index.ts — the whole public surface of the package. Every name is listed: no `export *`.
+// A change here is a change of the contract; `npm run api:check` compares the built
+// declarations with the approved copy in `api/index.d.ts`.
+export type { OtsErrorCode } from './errors.js';
+export { OtsError, DeserializationError, VerificationError } from './errors.js';
+export type { Op, FileHashOp } from './ops.js';
+export { OpAppend, OpPrepend, OpReverse, OpHexlify, OpSHA1, OpRIPEMD160, OpSHA256, OpKECCAK256 } from './ops.js';
 export type {
   Attestation,
   PendingAttestation,
@@ -28,23 +18,11 @@ export {
   makeBitcoin,
   makeLitecoin,
   makeUnknown,
-  deserializeAttestation,
-  serializeAttestation,
-  compareAttestations,
-  attestationsEqual,
   verifyAgainstBlockheader,
   verifyAgainstRawHeader,
-  verifyBitcoinAttestation,
-  parseCalendarUri,
-  CALENDAR_ALLOWLIST,
 } from './notary.js';
-export type { Branch, BlockHeaderProvider } from './timestamp.js';
+export type { Branch } from './timestamp.js';
 export { Timestamp } from './timestamp.js';
 export { makeMerkleTree } from './merkle.js';
+export type { WeakHashOptions } from './detached-timestamp-file.js';
 export { DetachedTimestampFile } from './detached-timestamp-file.js';
-export {
-  TRUSTED_CALENDAR_DOMAINS,
-  TRUSTED_CALENDAR_WHITELIST_PATTERNS,
-  DEFAULT_CALENDAR_URLS,
-  DEFAULT_AGGREGATOR_URLS,
-} from './calendars.js';

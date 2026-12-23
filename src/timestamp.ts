@@ -1,32 +1,108 @@
 // src/timestamp.ts
-import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
-import { Op } from './ops.js';
+import { coded } from './coded.js';
+import { StreamDeserializationContext, StreamSerializationContext, NODE_COST, READ_BUDGET } from './context.js';
+import { type Op, type OpBinary, MAX_MSG_LENGTH, isBuiltInOp, readOp, writeOp } from './ops.js';
 import {
   type Attestation,
-  type BitcoinAttestation,
   deserializeAttestation,
-  serializeAttestation,
+  writeAttestation,
   compareAttestations,
-  attestationsEqual,
-  verifyBitcoinAttestation,
+  copyAttestation,
+  parseAttestation,
 } from './notary.js';
-import { bytesEqual, bytesToHex, compareBytes } from './utils.js';
+import { bytesEqual, bytesToHex, compareBytes, isBytes } from './utils.js';
 import {
-  OversizedDataError,
+  TreeTooDeepError,
+  TimestampTooDeepError,
   DeserializationError,
   EmptyTimestampError,
   MergeError,
-  VerificationError,
+  MergeBudgetError,
+  TimestampCycleError,
 } from './errors.js';
 
-/** Provider of raw block headers. The caller manages the network; `@otskit/core` does no fetching. */
-export interface BlockHeaderProvider {
-  /** Returns the 80 raw bytes of the block header at the given height. */
-  getBlockHeader(height: number): Promise<Uint8Array>;
+/**
+ * Most operations in a row from the root, the same python-opentimestamps reads. It holds for
+ * reading, writing and every walk over a tree, so a tree built in memory never exhausts the stack
+ * and whatever is written can be read back.
+ */
+const MAX_TREE_DEPTH = 255;
+
+/** Same code either way; only bytes being read are malformed data. */
+function checkDepth(depth: number, reading = false): void {
+  if (depth > MAX_TREE_DEPTH) {
+    const message = `timestamp tree exceeds max depth ${MAX_TREE_DEPTH}`;
+    throw reading ? new TreeTooDeepError(message) : new TimestampTooDeepError(message);
+  }
 }
 
-/** Maximum tree depth while deserializing (stack-overflow defense). */
-const MAX_TREE_DEPTH = 256;
+/**
+ * What an operation has changed so far, as the steps that take each change back, and what its
+ * merges have cost. A merge makes one node per path, so a tree whose nodes are shared can ask
+ * for millions; it may spend what one read may (`READ_BUDGET`, counted the same way), so a tree
+ * that was read can always be merged.
+ */
+export class Changes {
+  readonly undo: Array<() => void> = [];
+  #spent = 0;
+
+  charge(cost: number): void {
+    this.#spent += cost;
+    if (this.#spent > READ_BUDGET) {
+      throw new MergeBudgetError(`this merge would take more than the ${READ_BUDGET} bytes a merge may spend`);
+    }
+  }
+}
+
+/**
+ * Internal (not exported by the package): runs `change` and, if it throws, takes back every
+ * change it noted, last first, so the trees are left as they were found.
+ */
+export function atomically<T>(change: (changes: Changes) => T): T {
+  const changes = new Changes();
+  try {
+    return change(changes);
+  } catch (err) {
+    for (let i = changes.undo.length - 1; i >= 0; i--) changes.undo[i]!();
+    throw err;
+  }
+}
+
+let link: (parent: Timestamp, op: Op, stamp: Timestamp, changes?: Changes) => Timestamp;
+let grow: (parent: Timestamp, op: Op, changes: Changes) => Timestamp;
+let read: (ctx: StreamDeserializationContext, initialMsg: Uint8Array, depth: number) => Timestamp;
+let write: (ctx: StreamSerializationContext, stamp: Timestamp) => void;
+
+/**
+ * Internal (not exported by the package): reads a tree from a context that may hold more
+ * after it, as the tree inside a `.ots` file does.
+ */
+export function readTimestamp(ctx: StreamDeserializationContext, initialMsg: Uint8Array): Timestamp {
+  return read(ctx, initialMsg, 0);
+}
+
+/** Internal (not exported by the package): writes a tree into a context that already holds something. */
+export function writeTimestamp(ctx: StreamSerializationContext, stamp: Timestamp): void {
+  write(ctx, stamp);
+}
+
+/**
+ * Internal (not exported by the package): makes the `op` branch of `parent` point at `stamp`,
+ * a node that ALREADY exists, sharing the object. The Merkle tree uses it for the left/right
+ * cross-link, so an attestation added higher up is reachable from both leaves.
+ *
+ * Fails closed: `op` over the parent's message must give the message of `stamp`, and `stamp`
+ * must not lead back to `parent` (a cycle). If the branch already pointed at another node,
+ * what hung from it is merged into `stamp`: nothing is dropped.
+ */
+export function linkBranch(parent: Timestamp, op: Op, stamp: Timestamp, changes?: Changes): Timestamp {
+  return link(parent, op, stamp, changes);
+}
+
+/** Internal (not exported by the package): `parent.add(op)` that notes what it changes. */
+export function addBranch(parent: Timestamp, op: Op, changes: Changes): Timestamp {
+  return grow(parent, op, changes);
+}
 
 /** A branch of the tree: one operation and the sub-timestamp of its result. */
 export interface Branch {
@@ -34,10 +110,13 @@ export interface Branch {
   readonly stamp: Timestamp;
 }
 
-/** Canonical binary serialization of an op (tag [+ arg]). */
+/** Canonical binary serialization of an op (tag [+ arg]). Only the eight operations of the format have one. */
 function opToBytes(op: Op): Uint8Array {
+  if (!isBuiltInOp(op)) {
+    throw coded(new TypeError('expected one of the operations of this package'), 'OTS_INVALID_ARGUMENT');
+  }
   const ctx = new StreamSerializationContext();
-  op.serialize(ctx);
+  writeOp(ctx, op);
   return ctx.getOutput();
 }
 
@@ -46,67 +125,129 @@ function opKey(op: Op): string {
   return bytesToHex(opToBytes(op));
 }
 
+/** Key of an attestation for a node's set: hex of its serialization (tag + content). */
+function attestationKey(att: Attestation): string {
+  const ctx = new StreamSerializationContext();
+  writeAttestation(ctx, att);
+  return bytesToHex(ctx.getOutput());
+}
+
+/**
+ * Write order of sibling branches, the one python-opentimestamps uses: by tag,
+ * then by raw argument bytes (a shorter argument that is a prefix goes first).
+ * Two different operations of one node with the same tag are both append or both prepend.
+ */
+function compareOps(a: Op, b: Op): number {
+  return a.tag - b.tag || compareBytes((a as OpBinary).arg, (b as OpBinary).arg);
+}
+
 /**
  * Proof tree node: a message (`msg`), its direct attestations and its branches
  * (each branch is an op that transforms `msg` and points at a sub-timestamp).
  */
 export class Timestamp {
-  /** Digest of this node (defensive copy, shares no memory with the input). */
-  readonly msg: Uint8Array;
-  readonly #attestations: Attestation[] = [];
+  /** Digest of this node. Never leaves the object: `msg` and `getDigest()` hand out copies. */
+  readonly #msg: Uint8Array;
+  /**
+   * Direct attestations indexed by their serialization: a node holds each one once,
+   * as python-opentimestamps does with a set, however it arrives (added, read or merged).
+   * These objects never leave the tree, so their keys cannot go stale.
+   */
+  readonly #attestations = new Map<string, Attestation>();
   /** Branches indexed by the canonical (hex) serialization of their op. */
   readonly #ops = new Map<string, Branch>();
 
+  static {
+    link = (parent, op, stamp, changes) =>
+      changes ? parent.#link(op, stamp, changes) : atomically((own) => parent.#link(op, stamp, own));
+    grow = (parent, op, changes) => parent.#add(op, changes);
+    read = (ctx, initialMsg, depth) => Timestamp.#deserialize(ctx, initialMsg, depth);
+    write = (ctx, stamp) => stamp.#serialize(ctx, 0);
+  }
+
   constructor(msg: Uint8Array) {
-    if (!(msg instanceof Uint8Array)) {
-      throw new TypeError('Timestamp msg must be a Uint8Array');
+    if (!isBytes(msg)) {
+      throw coded(new TypeError('Timestamp msg must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
     }
-    if (msg.length > Op.MAX_MSG_LENGTH) {
-      throw new TypeError(`Timestamp msg length ${msg.length} exceeds ${Op.MAX_MSG_LENGTH}`);
+    if (msg.length > MAX_MSG_LENGTH) {
+      throw coded(
+        new TypeError(`Timestamp msg length ${msg.length} exceeds ${MAX_MSG_LENGTH}`),
+        'OTS_INVALID_ARGUMENT',
+      );
     }
-    this.msg = msg.slice();
+    // `new Uint8Array(msg)` and not `msg.slice()`: on a Node Buffer, slice() is a view.
+    this.#msg = new Uint8Array(msg);
   }
 
-  /** Direct seals over `msg`. Read-only array; use `addAttestation()` to add. */
-  get attestations(): ReadonlyArray<Attestation> {
-    return Object.freeze(this.#attestations.slice());
-  }
-
-  /** Adds an attestation, validating that its `kind` is one of the known types. */
-  addAttestation(att: Attestation): void {
-    if (att == null || typeof att !== 'object') {
-      throw new TypeError('addAttestation requires a valid Attestation object');
-    }
-    const kind = (att as { kind?: unknown }).kind;
-    if (kind !== 'pending' && kind !== 'bitcoin' && kind !== 'litecoin' && kind !== 'unknown') {
-      throw new TypeError(`addAttestation: unknown kind '${String(kind)}'`);
-    }
-    this.#attestations.push(att);
-  }
-
-  /** The digest of this node (a copy: mutating the result does not affect the tree). */
-  getDigest(): Uint8Array {
-    return this.msg.slice();
-  }
-
-  /** Las ramas (op + sub-timestamp) de este nodo, como array de solo lectura. */
-  get branches(): readonly Branch[] {
-    return [...this.#ops.values()];
+  /** The digest of this node (a copy: writing into it does not affect the tree). */
+  get msg(): Uint8Array<ArrayBuffer> {
+    return new Uint8Array(this.#msg);
   }
 
   /**
-   * Deserializes a Timestamp. The format does not include the message it operates
-   * on, so it must be supplied (`initialMsg`) to recompute the op results.
-   * @param depth current depth; protects against maliciously deep trees.
+   * Direct seals over `msg`, as frozen copies: editing one does not affect the tree.
+   * Read-only array; use `addAttestation()` to add.
    */
-  static deserialize(
-    ctx: StreamDeserializationContext,
-    initialMsg: Uint8Array,
-    depth = 0,
-  ): Timestamp {
-    if (depth > MAX_TREE_DEPTH) {
-      throw new OversizedDataError(`timestamp tree exceeds max depth ${MAX_TREE_DEPTH}`);
+  get attestations(): ReadonlyArray<Attestation> {
+    return Object.freeze([...this.#attestations.values()].map(copyAttestation));
+  }
+
+  /**
+   * Adds an attestation: one a factory made, or a plain object with the same fields.
+   * Every field is checked against what the reader accepts; an invalid one is refused.
+   * One the node already holds (same tag and content) is not added again.
+   * The node keeps its own copy: later changes to `att` do not reach the tree.
+   */
+  addAttestation(att: Attestation): void {
+    this.#keepAttestation(parseAttestation(att));
+  }
+
+  #keepAttestation(att: Attestation, changes?: Changes): void {
+    const key = attestationKey(att);
+    if (!this.#attestations.has(key)) {
+      this.#attestations.set(key, att);
+      changes?.undo.push(() => this.#attestations.delete(key));
     }
+  }
+
+  /** Points the branch `key` at `branch` and notes how to put back what was there. */
+  #setBranch(key: string, branch: Branch, changes?: Changes): void {
+    const before = this.#ops.get(key);
+    this.#ops.set(key, branch);
+    changes?.undo.push(() => (before === undefined ? this.#ops.delete(key) : this.#ops.set(key, before)));
+  }
+
+  /** The digest of this node (a copy: mutating the result does not affect the tree). */
+  getDigest(): Uint8Array<ArrayBuffer> {
+    return this.msg;
+  }
+
+  /**
+   * The branches (op + sub-timestamp) of this node, as a frozen array of frozen pairs.
+   * `stamp` is the live sub-timestamp: grow the tree through its methods.
+   */
+  get branches(): readonly Branch[] {
+    return Object.freeze([...this.#ops.values()].map(({ op, stamp }) => Object.freeze({ op, stamp })));
+  }
+
+  /**
+   * Reads a bare tree, the bytes a calendar answers with. The format does not include the
+   * message the tree operates on, so it must be supplied (`initialMsg`) to recompute the
+   * results. The tree must take up the whole input: bytes left over are refused.
+   * A `.ots` file is read with `DetachedTimestampFile.deserialize`.
+   */
+  static deserialize(bytes: Uint8Array, initialMsg: Uint8Array): Timestamp {
+    if (!isBytes(bytes)) {
+      throw coded(new TypeError('Timestamp.deserialize expects a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+    }
+    const ctx = new StreamDeserializationContext(bytes);
+    const stamp = Timestamp.#deserialize(ctx, initialMsg, 0);
+    ctx.assertEof();
+    return stamp;
+  }
+
+  static #deserialize(ctx: StreamDeserializationContext, initialMsg: Uint8Array, depth: number): Timestamp {
+    checkDepth(depth, true);
     const self = new Timestamp(initialMsg);
     let tag = ctx.readByte();
     while (tag === 0xff) {
@@ -119,28 +260,50 @@ export class Timestamp {
 
   #deserializeElement(ctx: StreamDeserializationContext, tag: number, depth: number): void {
     if (tag === 0x00) {
-      this.#attestations.push(deserializeAttestation(ctx));
+      ctx.charge(NODE_COST);
+      // A repeated attestation carries nothing else, so it is read as one (an op is rejected).
+      this.#keepAttestation(deserializeAttestation(ctx));
       return;
     }
-    const op = Op.deserializeFromTag(ctx, tag);
+    const op = readOp(ctx, tag);
+    const key = opKey(op);
+    // As python-opentimestamps does: a second branch would silently replace the first.
+    if (this.#ops.has(key)) {
+      throw new DeserializationError(`operation ${key} repeated in the same node`);
+    }
+    // Before the operation runs, so the work refused is not done first.
+    ctx.charge(this.#msg.length + NODE_COST);
     let result: Uint8Array;
     try {
       result = op.call(this.msg);
     } catch (err) {
-      throw new DeserializationError(
-        `operation failed during deserialization: ${(err as Error).message}`,
-      );
+      throw new DeserializationError(`operation failed during deserialization: ${(err as Error).message}`, {
+        cause: err,
+      });
     }
-    const stamp = Timestamp.deserialize(ctx, result, depth + 1);
-    this.#ops.set(opKey(op), { op, stamp });
+    ctx.charge(result.length);
+    const stamp = Timestamp.#deserialize(ctx, result, depth + 1);
+    this.#ops.set(key, { op, stamp });
   }
 
-  /** Serializes this node in canonical order (byte-for-byte deterministic). */
-  serialize(ctx: StreamSerializationContext): void {
-    const attestations = [...this.#attestations].sort(compareAttestations);
-    const branches = [...this.#ops.values()].sort((a, b) =>
-      compareBytes(opToBytes(a.op), opToBytes(b.op)),
-    );
+  /**
+   * The bare tree as bytes, without the message it operates on (a `.ots` file is written with
+   * `DetachedTimestampFile`). The order is deterministic and does not depend on insertion:
+   * attestations first (by tag, then content), then branches (by op tag, then raw argument
+   * bytes), as python-opentimestamps writes them. Reading accepts any order, so writing back
+   * a tree made by another tool may reorder its siblings. A node that several branches share
+   * is written once per path that reaches it. A tree that cannot be written gives no bytes.
+   */
+  serializeToBytes(): Uint8Array<ArrayBuffer> {
+    const ctx = new StreamSerializationContext();
+    this.#serialize(ctx, 0);
+    return ctx.getOutput();
+  }
+
+  #serialize(ctx: StreamSerializationContext, depth: number): void {
+    checkDepth(depth);
+    const attestations = [...this.#attestations.values()].sort(compareAttestations);
+    const branches = [...this.#ops.values()].sort((a, b) => compareOps(a.op, b.op));
     const total = attestations.length + branches.length;
     if (total === 0) {
       throw new EmptyTimestampError('an empty timestamp cannot be serialized');
@@ -149,13 +312,13 @@ export class Timestamp {
     for (const attestation of attestations) {
       if (index < total - 1) ctx.writeByte(0xff);
       ctx.writeByte(0x00);
-      serializeAttestation(ctx, attestation);
+      writeAttestation(ctx, attestation);
       index++;
     }
     for (const { op, stamp } of branches) {
       if (index < total - 1) ctx.writeByte(0xff);
-      op.serialize(ctx);
-      stamp.serialize(ctx);
+      writeOp(ctx, op);
+      stamp.#serialize(ctx, depth + 1);
       index++;
     }
   }
@@ -165,68 +328,99 @@ export class Timestamp {
    * If the op (by content) already exists, returns the existing branch.
    */
   add(op: Op): Timestamp {
+    return this.#add(op);
+  }
+
+  #add(op: Op, changes?: Changes): Timestamp {
     const key = opKey(op);
     const existing = this.#ops.get(key);
     if (existing !== undefined) {
       return existing.stamp;
     }
     const stamp = new Timestamp(op.call(this.msg));
-    this.#ops.set(key, { op, stamp });
+    this.#setBranch(key, { op, stamp }, changes);
     return stamp;
+  }
+
+  #link(op: Op, stamp: Timestamp, changes: Changes): Timestamp {
+    const key = opKey(op);
+    if (!bytesEqual(op.call(this.msg), stamp.#msg)) {
+      throw new MergeError('operation result does not match the existing timestamp message');
+    }
+    if (stamp.#reaches(this)) {
+      throw new TimestampCycleError('linking this branch would make the tree lead back to itself');
+    }
+    const occupied = this.#ops.get(key)?.stamp;
+    if (occupied !== undefined && occupied !== stamp) {
+      stamp.#merge(occupied, 0, changes);
+    }
+    this.#setBranch(key, { op, stamp }, changes);
+    return stamp;
+  }
+
+  /** True if `target` is this node or hangs from it. No recursion: shared nodes are visited once. */
+  #reaches(target: Timestamp): boolean {
+    const seen = new Set<Timestamp>();
+    const pending: Timestamp[] = [this];
+    for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+      if (node === target) return true;
+      if (seen.has(node)) continue;
+      seen.add(node);
+      for (const { stamp } of node.#ops.values()) pending.push(stamp);
+    }
+    return false;
   }
 
   /**
-   * Links `op` to an ALREADY EXISTING sub-timestamp, sharing the object (creates no new one).
-   * Unlike `add`, it makes this branch point at the same `Timestamp` another branch
-   * (of another node) already built, so attestations added higher up are reachable
-   * from both paths. Used by the Merkle tree for the left/right cross-link.
-   * Fails (fail-closed) if `stamp` is not a Timestamp or `op.call(this.msg)` does not match `stamp.msg`.
+   * Absorbs the attestations and branches of `other` (same `msg`) into this timestamp.
+   * If it fails, this tree is left as it was.
    */
-  addExisting(op: Op, stamp: Timestamp): Timestamp {
-    if (!(stamp instanceof Timestamp)) {
-      throw new TypeError('addExisting requires a Timestamp');
-    }
-    if (!bytesEqual(op.call(this.msg), stamp.msg)) {
-      throw new MergeError('operation result does not match the existing timestamp message');
-    }
-    this.#ops.set(opKey(op), { op, stamp });
-    return stamp;
-  }
-
-  /** Absorbs the attestations and branches of `other` (same `msg`) into this timestamp. */
   merge(other: Timestamp): void {
     if (!(other instanceof Timestamp)) {
       throw new MergeError('can only merge Timestamps together');
     }
-    if (!bytesEqual(this.msg, other.msg)) {
+    atomically((changes) => this.#merge(other, 0, changes));
+  }
+
+  #merge(other: Timestamp, depth: number, changes: Changes): void {
+    checkDepth(depth);
+    changes.charge(NODE_COST);
+    if (!bytesEqual(this.#msg, other.#msg)) {
       throw new MergeError('cannot merge timestamps for different messages');
     }
-    for (const attestation of other.#attestations) {
-      if (!this.#attestations.some((existing) => attestationsEqual(existing, attestation))) {
-        this.#attestations.push(attestation);
-      }
+    for (const attestation of other.#attestations.values()) {
+      this.#keepAttestation(attestation, changes);
     }
     for (const { op, stamp } of other.#ops.values()) {
       const key = opKey(op);
       let branch = this.#ops.get(key);
       if (branch === undefined) {
+        changes.charge(stamp.#msg.length);
         branch = { op, stamp: new Timestamp(op.call(this.msg)) };
-        this.#ops.set(key, branch);
+        this.#setBranch(key, branch, changes);
       }
-      branch.stamp.merge(stamp);
+      branch.stamp.#merge(stamp, depth + 1, changes);
     }
   }
 
   /** All attestations in the tree with their node's msg (no data loss). */
-  allAttestations(): Array<{ msg: Uint8Array; attestation: Attestation }> {
-    const result: Array<{ msg: Uint8Array; attestation: Attestation }> = [];
-    for (const attestation of this.#attestations) {
-      result.push({ msg: this.msg.slice(), attestation });
-    }
-    for (const { stamp } of this.#ops.values()) {
-      result.push(...stamp.allAttestations());
-    }
+  allAttestations(): Array<{ msg: Uint8Array<ArrayBuffer>; attestation: Attestation }> {
+    const result: Array<{ msg: Uint8Array<ArrayBuffer>; attestation: Attestation }> = [];
+    this.#walk((node) => {
+      for (const attestation of node.#attestations.values()) {
+        result.push({ msg: node.msg, attestation: copyAttestation(attestation) });
+      }
+    }, 0);
     return result;
+  }
+
+  /** Calls `visit` on this node and on every node below it, once per path that reaches it. */
+  #walk(visit: (node: Timestamp) => void, depth: number): void {
+    checkDepth(depth);
+    visit(this);
+    for (const { stamp } of this.#ops.values()) {
+      stamp.#walk(visit, depth + 1);
+    }
   }
 
   /** All attestations in the tree (without the associated msg). */
@@ -236,75 +430,66 @@ export class Timestamp {
 
   /** True if the tree holds at least one Bitcoin attestation. Checks presence only, not cryptography. */
   hasBitcoinAttestation(): boolean {
-    return this.allAttestations().some(({ attestation }) => attestation.kind === 'bitcoin');
-  }
-
-  /**
-   * @deprecated Use `hasBitcoinAttestation()` to check presence, or `verifyBitcoin(provider)`
-   * for real cryptographic verification. This function only checks data presence (it does not verify).
-   */
-  isTimestampComplete(): boolean {
-    return this.allAttestations().some(
-      ({ attestation }) => attestation.kind === 'bitcoin' || attestation.kind === 'litecoin',
+    let found = false;
+    this.#walkOnce(
+      (node) => {
+        for (const attestation of node.#attestations.values()) found ||= attestation.kind === 'bitcoin';
+      },
+      0,
+      new Map(),
     );
+    return found;
   }
 
   /**
-   * Real cryptographic verification: finds the first Bitcoin attestation in the tree and checks
-   * that the node digest matches the merkle root of the header at that height.
-   * The caller supplies the provider; this function performs no network fetches.
-   * @returns block.time of the confirming block
-   * @throws VerificationError when there is no Bitcoin attestation or verification fails
+   * Calls `visit` once on this node and on every node below it, however many paths reach it.
+   * A node is gone through again only when a longer path reaches it, so a path over the depth
+   * limit fails here exactly as in `#walk`.
    */
-  async verifyBitcoin(provider: BlockHeaderProvider): Promise<number> {
-    for (const { msg, attestation } of this.allAttestations()) {
-      if (attestation.kind === 'bitcoin') {
-        const rawHeader = await provider.getBlockHeader(attestation.height);
-        return verifyBitcoinAttestation(msg, attestation, rawHeader, attestation.height);
-      }
-    }
-    throw new VerificationError('no Bitcoin attestation found in timestamp tree');
-  }
-
-  /** Sub-timestamps that hold direct attestations. */
-  directlyVerified(): Timestamp[] {
-    if (this.attestations.length > 0) {
-      return [this];
-    }
-    const result: Timestamp[] = [];
+  #walkOnce(visit: (node: Timestamp) => void, depth: number, deepest: Map<Timestamp, number>): void {
+    checkDepth(depth);
+    const before = deepest.get(this);
+    if (before !== undefined && before >= depth) return;
+    deepest.set(this, depth);
+    if (before === undefined) visit(this);
     for (const { stamp } of this.#ops.values()) {
-      result.push(...stamp.directlyVerified());
+      stamp.#walkOnce(visit, depth + 1, deepest);
     }
-    return result;
   }
 
   /** The messages of the tree's leaves (nodes with no ops). */
-  allTips(): Uint8Array[] {
-    if (this.#ops.size === 0) {
-      return [this.msg.slice()];
-    }
-    const result: Uint8Array[] = [];
-    for (const { stamp } of this.#ops.values()) {
-      result.push(...stamp.allTips());
-    }
-    return result;
+  allTips(): Uint8Array<ArrayBuffer>[] {
+    const tips: Uint8Array<ArrayBuffer>[] = [];
+    this.#walk((node) => {
+      if (node.#ops.size === 0) tips.push(node.msg);
+    }, 0);
+    return tips;
   }
 
-  /** Igualdad estructural recursiva con otro timestamp. */
+  /** Recursive structural equality with another timestamp. */
   equals(other: unknown): boolean {
-    if (!(other instanceof Timestamp)) {
+    return other instanceof Timestamp && this.#equals(other, 0, new Map());
+  }
+
+  /**
+   * `same` holds the pairs of nodes already found equal and the depth they were found at, so a
+   * pair that many paths reach is compared once: again only when a longer path reaches it,
+   * which keeps the depth limit as it was.
+   */
+  #equals(other: Timestamp, depth: number, same: Map<Timestamp, Map<Timestamp, number>>): boolean {
+    checkDepth(depth);
+    const equalTo = same.get(this) ?? new Map<Timestamp, number>();
+    if ((equalTo.get(other) ?? -1) >= depth) {
+      return true;
+    }
+    if (!bytesEqual(this.#msg, other.#msg)) {
       return false;
     }
-    if (!bytesEqual(this.msg, other.msg)) {
+    if (this.#attestations.size !== other.#attestations.size) {
       return false;
     }
-    if (this.#attestations.length !== other.#attestations.length) {
-      return false;
-    }
-    const ours = [...this.#attestations].sort(compareAttestations);
-    const theirs = [...other.#attestations].sort(compareAttestations);
-    for (let i = 0; i < ours.length; i++) {
-      if (!attestationsEqual(ours[i]!, theirs[i]!)) {
+    for (const key of this.#attestations.keys()) {
+      if (!other.#attestations.has(key)) {
         return false;
       }
     }
@@ -316,10 +501,11 @@ export class Timestamp {
       if (otherBranch === undefined) {
         return false;
       }
-      if (!branch.stamp.equals(otherBranch.stamp)) {
+      if (!branch.stamp.#equals(otherBranch.stamp, depth + 1, same)) {
         return false;
       }
     }
+    same.set(this, equalTo.set(other, depth));
     return true;
   }
 }

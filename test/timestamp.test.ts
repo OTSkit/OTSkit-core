@@ -1,15 +1,24 @@
 // test/timestamp.test.ts
 import { describe, it, expect } from 'vitest';
-import { Timestamp } from '../src/timestamp.js';
-import type { BlockHeaderProvider } from '../src/timestamp.js';
-import { Op, OpSHA256, OpSHA1, OpAppend, OpPrepend, OpReverse } from '../src/ops.js';
+import { Timestamp, readTimestamp, writeTimestamp } from '../src/timestamp.js';
+import { type Op, MAX_MSG_LENGTH, OpSHA256, OpSHA1, OpAppend, OpPrepend, OpReverse } from '../src/ops.js';
 import { StreamDeserializationContext, StreamSerializationContext } from '../src/context.js';
-import { makePending, makeBitcoin, makeLitecoin, makeUnknown, serializeAttestation } from '../src/notary.js';
+import {
+  makePending,
+  makeBitcoin,
+  makeLitecoin,
+  makeUnknown,
+  writeAttestation,
+  parseAttestation,
+  verifyAgainstRawHeader,
+} from '../src/notary.js';
 import type { Attestation } from '../src/notary.js';
-import { hexToBytes } from '../src/utils.js';
+import { bytesToHex, hexToBytes } from '../src/utils.js';
 import {
   TruncatedStreamError,
   OversizedDataError,
+  TreeTooDeepError,
+  ResultTooLongError,
   DeserializationError,
   EmptyTimestampError,
   MergeError,
@@ -25,7 +34,7 @@ const de = (bytes: number[] | Uint8Array) =>
 
 const reserialize = (ts: Timestamp): number[] => {
   const sc = new StreamSerializationContext();
-  ts.serialize(sc);
+  writeTimestamp(sc, ts);
   return Array.from(sc.getOutput());
 };
 
@@ -36,6 +45,10 @@ const pendingBytes = (uri: string): number[] => {
 };
 
 // ─── L2: addAttestation / attestations inmutables ────────────────────────────
+
+/** The door a hand-written attestation goes through before it is written. */
+const serializeAttestation = (ctx: StreamSerializationContext, att: Attestation): void =>
+  writeAttestation(ctx, parseAttestation(att));
 
 describe('Timestamp — addAttestation / attestations inmutables (L2)', () => {
   it('addAttestation adds a valid attestation, visible through the getter', () => {
@@ -84,7 +97,7 @@ describe('Timestamp — constructor', () => {
   });
 
   it('rechaza msg mayor que MAX_MSG_LENGTH', () => {
-    expect(() => new Timestamp(new Uint8Array(Op.MAX_MSG_LENGTH + 1))).toThrow(TypeError);
+    expect(() => new Timestamp(new Uint8Array(MAX_MSG_LENGTH + 1))).toThrow(TypeError);
   });
 
   it('a freshly created timestamp has no branches and no attestations', () => {
@@ -105,15 +118,13 @@ describe('Timestamp — constructor', () => {
 
 describe('Timestamp — serialize / deserialize', () => {
   it('an empty timestamp cannot be serialized', () => {
-    expect(() => new Timestamp(MSG32).serialize(new StreamSerializationContext())).toThrow(
-      EmptyTimestampError,
-    );
+    expect(() => new Timestamp(MSG32).serializeToBytes()).toThrow(EmptyTimestampError);
   });
 
   it('round-trip: una sola attestation', () => {
     const ts = new Timestamp(MSG32);
     ts.addAttestation(makeBitcoin(123));
-    const back = Timestamp.deserialize(de(new Uint8Array(reserialize(ts))), MSG32);
+    const back = readTimestamp(de(new Uint8Array(reserialize(ts))), MSG32);
     expect(reserialize(back)).toEqual(reserialize(ts));
   });
 
@@ -121,7 +132,7 @@ describe('Timestamp — serialize / deserialize', () => {
     const ts = new Timestamp(MSG32);
     const sub = ts.add(new OpSHA256());
     sub.addAttestation(makePending('https://a.pool.opentimestamps.org'));
-    const back = Timestamp.deserialize(de(new Uint8Array(reserialize(ts))), MSG32);
+    const back = readTimestamp(de(new Uint8Array(reserialize(ts))), MSG32);
     expect(reserialize(back)).toEqual(reserialize(ts));
   });
 
@@ -130,7 +141,7 @@ describe('Timestamp — serialize / deserialize', () => {
     ts.addAttestation(makeBitcoin(1));
     ts.add(new OpReverse()).addAttestation(makeBitcoin(2));
     ts.add(new OpSHA256()).addAttestation(makeBitcoin(3));
-    const back = Timestamp.deserialize(de(new Uint8Array(reserialize(ts))), MSG32);
+    const back = readTimestamp(de(new Uint8Array(reserialize(ts))), MSG32);
     expect(reserialize(back)).toEqual(reserialize(ts));
   });
 
@@ -166,42 +177,319 @@ describe('Timestamp — serialize / deserialize', () => {
     expect(reserialize(build('ab'))).toEqual(reserialize(build('ba')));
   });
 
-  it('depth under the limit (256) → OK', () => {
-    const bytes = new Uint8Array([...new Array(256).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).not.toThrow();
+  // Leaf written by hand: 0x00 + Bitcoin tag + 1-byte payload holding the height.
+  const btcLeaf = (height: number): number[] => [0x00, 0x05, 0x88, 0x96, 0x0d, 0x73, 0xd7, 0x19, 0x01, 0x01, height];
+
+  it('sibling appends are written by argument bytes, not by argument length', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpAppend(new Uint8Array([0xff]))).addAttestation(makeBitcoin(1));
+    ts.add(new OpAppend(new Uint8Array([0x00, 0x00]))).addAttestation(makeBitcoin(2));
+    expect(reserialize(ts)).toEqual([0xff, 0xf0, 0x02, 0x00, 0x00, ...btcLeaf(2), 0xf0, 0x01, 0xff, ...btcLeaf(1)]);
   });
 
-  it('depth over the limit (257) → OversizedDataError (S1)', () => {
-    const bytes = new Uint8Array([...new Array(257).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(OversizedDataError);
+  it('sibling prepends are written by argument bytes, not by argument length', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpPrepend(new Uint8Array([0xff]))).addAttestation(makeBitcoin(1));
+    ts.add(new OpPrepend(new Uint8Array([0x00, 0x00]))).addAttestation(makeBitcoin(2));
+    expect(reserialize(ts)).toEqual([0xff, 0xf1, 0x02, 0x00, 0x00, ...btcLeaf(2), 0xf1, 0x01, 0xff, ...btcLeaf(1)]);
+  });
+
+  it('an argument that is a prefix of its sibling is written first', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpAppend(new Uint8Array([0x00, 0x00]))).addAttestation(makeBitcoin(2));
+    ts.add(new OpAppend(new Uint8Array([0x00]))).addAttestation(makeBitcoin(1));
+    expect(reserialize(ts)).toEqual([0xff, 0xf0, 0x01, 0x00, ...btcLeaf(1), 0xf0, 0x02, 0x00, 0x00, ...btcLeaf(2)]);
+  });
+
+  it('branches with different tags are written by tag before any argument', () => {
+    const ts = new Timestamp(MSG32);
+    ts.add(new OpPrepend(new Uint8Array([0x00]))).addAttestation(makeBitcoin(3));
+    ts.add(new OpAppend(new Uint8Array([0xff]))).addAttestation(makeBitcoin(2));
+    ts.add(new OpSHA256()).addAttestation(makeBitcoin(1));
+    expect(reserialize(ts)).toEqual([
+      0xff,
+      0x08,
+      ...btcLeaf(1),
+      0xff,
+      0xf0,
+      0x01,
+      0xff,
+      ...btcLeaf(2),
+      0xf1,
+      0x01,
+      0x00,
+      ...btcLeaf(3),
+    ]);
+  });
+
+  it('insertion order of appends of different lengths does not change the bytes', () => {
+    const args = [[0xff], [0x00, 0x00], [0x80, 0x01, 0x02], [0x7f]];
+    const build = (order: number[][]): number[] => {
+      const ts = new Timestamp(MSG32);
+      for (const arg of order) ts.add(new OpAppend(new Uint8Array(arg))).addAttestation(makeBitcoin(arg.length));
+      return reserialize(ts);
+    };
+    expect(build([...args].reverse())).toEqual(build(args));
+    expect(build(args).slice(0, 5)).toEqual([0xff, 0xf0, 0x02, 0x00, 0x00]);
+  });
+
+  it('depth at the limit (255) → OK', () => {
+    const bytes = new Uint8Array([...new Array(255).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
+    expect(() => readTimestamp(de(bytes), MSG32)).not.toThrow();
+  });
+
+  it('depth over the limit (256) → TreeTooDeepError, not a size error (S1)', () => {
+    const bytes = new Uint8Array([...new Array(256).fill(0xf2), 0x00, ...pendingBytes('https://x.org')]);
+    const read = () => readTimestamp(de(bytes), MSG32);
+    expect(read).toThrow(TreeTooDeepError);
+    expect(read).not.toThrow(OversizedDataError);
+  });
+
+  it('an operation that fails while reading keeps the failure as the cause', () => {
+    // append of one byte over a 4096-byte message: the result exceeds the limit.
+    let caught: unknown;
+    try {
+      readTimestamp(de([0xf0, 0x01, 0xaa, 0x00]), new Uint8Array(4096));
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(DeserializationError);
+    expect((caught as Error).cause).toBeInstanceOf(ResultTooLongError);
   });
 
   it('empty stream → TruncatedStreamError (B6)', () => {
-    expect(() => Timestamp.deserialize(de([]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('0xff as the last byte → TruncatedStreamError', () => {
-    expect(() => Timestamp.deserialize(de([0xff]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([0xff]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('0xff 0xff consecutivos → DeserializationError', () => {
-    expect(() => Timestamp.deserialize(de([0xff, 0xff]), MSG32)).toThrow(DeserializationError);
+    expect(() => readTimestamp(de([0xff, 0xff]), MSG32)).toThrow(DeserializationError);
   });
 
   it('attestation truncada → TruncatedStreamError', () => {
-    expect(() => Timestamp.deserialize(de([0x00, 1, 2, 3]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([0x00, 1, 2, 3]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('op binaria truncada (arg incompleto) → TruncatedStreamError', () => {
     // 0xf0 = append; declara 5 bytes de arg pero no llegan
-    expect(() => Timestamp.deserialize(de([0xf0, 0x05]), MSG32)).toThrow(TruncatedStreamError);
+    expect(() => readTimestamp(de([0xf0, 0x05]), MSG32)).toThrow(TruncatedStreamError);
   });
 
   it('operation overflowing during deserialize → DeserializationError', () => {
     // 0xf0 append con arg de 4096 bytes → result 32+4096 > MAX_RESULT_LENGTH
     const arg = new Array(4096).fill(0x00);
     const bytes = new Uint8Array([0xf0, 0x80, 0x20, ...arg]);
-    expect(() => Timestamp.deserialize(de(bytes), MSG32)).toThrow(DeserializationError);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(DeserializationError);
+  });
+
+  // One branch as it is written alone: `op` followed by a Bitcoin attestation at `height`.
+  const branch = (op: Op, height: number): number[] => {
+    const ts = new Timestamp(MSG32);
+    ts.add(op).addAttestation(makeBitcoin(height));
+    return reserialize(ts);
+  };
+
+  it('a node that repeats an operation is rejected instead of keeping only one branch', () => {
+    const bytes = [0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 6)];
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(DeserializationError);
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('a repeated operation is rejected even when both branches are identical', () => {
+    const bytes = [0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 5)];
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('two appends with the same argument are the same operation, even with a branch between them', () => {
+    const bytes = [
+      0xff,
+      ...branch(new OpAppend(new Uint8Array([0xaa])), 5),
+      0xff,
+      ...branch(new OpSHA256(), 6),
+      ...branch(new OpAppend(new Uint8Array([0xaa])), 7),
+    ];
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('a repeated operation below the root is rejected too', () => {
+    // reverse → { sha256 → btc 5, sha256 → btc 6 }
+    const bytes = [0xf2, 0xff, ...branch(new OpSHA256(), 5), ...branch(new OpSHA256(), 6)];
+    expect(() => readTimestamp(de(bytes), MSG32)).toThrow(/repeated/);
+  });
+
+  it('appends with different arguments are different operations and both branches are kept', () => {
+    const bytes = [
+      0xff,
+      ...branch(new OpAppend(new Uint8Array([0xbb])), 5),
+      ...branch(new OpAppend(new Uint8Array([0xaa])), 6),
+    ];
+    expect(readTimestamp(de(bytes), MSG32).branches.length).toBe(2);
+  });
+
+  it('the same operation twice in a chain is not a repetition', () => {
+    // sha256 → sha256 → btc 5
+    const bytes = [0x08, ...branch(new OpSHA256(), 5)];
+    const ts = readTimestamp(de(bytes), MSG32);
+    expect(ts.allAttestations().map(({ attestation }) => attestation)).toEqual([makeBitcoin(5)]);
+  });
+});
+
+// ─── A4: a block height fits in 32 bits ───────────────────────────────────────
+
+describe('Timestamp — keccak256 branches (A8)', () => {
+  // msg cc → keccak256 (67) → Bitcoin attestation at height 5
+  const TREE = hexToBytes('6700' + '0588960d73d71901' + '0105');
+
+  it('reads a keccak256 branch and hashes the message with it', () => {
+    const ts = readTimestamp(de(TREE), new Uint8Array([0xcc]));
+    const [leaf] = ts.allAttestations();
+    expect(Array.from(leaf!.msg)).toEqual(
+      Array.from(hexToBytes('eead6dbfc7340a56caedc044696a168870549a6a7f6f56961e84a54bd9970b8a')),
+    );
+  });
+
+  it('writes a keccak256 branch back with the same bytes', () => {
+    const ts = readTimestamp(de(TREE), new Uint8Array([0xcc]));
+    expect(reserialize(ts)).toEqual(Array.from(TREE));
+  });
+});
+
+describe('Timestamp — padded varuints are read like the reference does (A6)', () => {
+  const BITCOIN = '0588960d73d71901';
+  const PENDING = '83dfe30d2ef90c8e';
+  const URI = bytesToHex(new TextEncoder().encode('https://a.b'));
+
+  it.each([
+    ['block height', `00${BITCOIN}028100`, `00${BITCOIN}0101`],
+    ['attestation payload length', `00${BITCOIN}810001`, `00${BITCOIN}0101`],
+    ['append argument length', `f08100aa00${BITCOIN}0101`, `f001aa00${BITCOIN}0101`],
+    ['pending URI length', `00${PENDING}0d8b00${URI}`, `00${PENDING}0c0b${URI}`],
+  ])('a padded %s gives the same tree and is rewritten in minimal form', (_field, padded, minimal) => {
+    const ctx = de(hexToBytes(padded));
+    const ts = readTimestamp(ctx, MSG32);
+    ctx.assertEof();
+    expect(ts.equals(readTimestamp(de(hexToBytes(minimal)), MSG32))).toBe(true);
+    expect(bytesToHex(new Uint8Array(reserialize(ts)))).toBe(minimal);
+  });
+});
+
+describe('Timestamp — block height limit (A4)', () => {
+  it('an attestation built by hand with a height of 2**32 is not added', () => {
+    const ts = new Timestamp(MSG32);
+    const tag = makeBitcoin(0).tag;
+    expect(() => ts.addAttestation({ kind: 'bitcoin', tag, height: 2 ** 32 })).toThrow(RangeError);
+    expect(ts.attestations).toEqual([]);
+  });
+});
+
+// ─── A7: an unknown payload fits what the reader accepts ─────────────────────
+
+describe('Timestamp — unknown payload limit (A7)', () => {
+  it('an unknown attestation built by hand with 8193 bytes is not added', () => {
+    const ts = new Timestamp(MSG32);
+    const tag = new Uint8Array(8).fill(1);
+    expect(() => ts.addAttestation({ kind: 'unknown', tag, payload: new Uint8Array(8193) })).toThrow(RangeError);
+    expect(ts.attestations).toEqual([]);
+  });
+});
+
+// ─── A3: a node holds each attestation once ───────────────────────────────────
+
+describe('Timestamp — a node holds each attestation once (A3)', () => {
+  it('adding the same attestation twice keeps one', () => {
+    const ts = new Timestamp(MSG32);
+    ts.addAttestation(makeBitcoin(5));
+    ts.addAttestation(makeBitcoin(5));
+    expect(ts.attestations).toEqual([makeBitcoin(5)]);
+  });
+
+  // Two copies of Bitcoin(5) in one node, and the bytes python-opentimestamps
+  // (0.4.5 and 0.5.0) writes back after reading them.
+  const TWICE = hexToBytes('ff000588960d73d719010105000588960d73d719010105');
+  const ONCE = Array.from(hexToBytes('000588960d73d719010105'));
+
+  it('a node written with the same attestation twice is read as one and written back once', () => {
+    const ctx = de(TWICE);
+    const ts = readTimestamp(ctx, MSG32);
+    ctx.assertEof();
+    expect(ts.attestations).toEqual([makeBitcoin(5)]);
+    expect(reserialize(ts)).toEqual(ONCE);
+  });
+
+  it('the same node is equal and writes the same bytes whether it was added, read or merged', () => {
+    const added = new Timestamp(MSG32);
+    added.addAttestation(makeBitcoin(5));
+    const read = readTimestamp(de(TWICE), MSG32);
+    const merged = new Timestamp(MSG32);
+    merged.merge(read);
+    merged.merge(added);
+    for (const ts of [read, merged]) {
+      expect(ts.equals(added)).toBe(true);
+      expect(added.equals(ts)).toBe(true);
+      expect(reserialize(ts)).toEqual(ONCE);
+    }
+  });
+
+  it('a repeated attestation is read as one even when another sits between the copies', () => {
+    const att = (a: Attestation): number[] => {
+      const sc = new StreamSerializationContext();
+      serializeAttestation(sc, a);
+      return [0x00, ...Array.from(sc.getOutput())];
+    };
+    const bytes = [0xff, ...att(makeBitcoin(5)), 0xff, ...att(makeBitcoin(6)), ...att(makeBitcoin(5))];
+    expect(readTimestamp(de(bytes), MSG32).attestations).toEqual([makeBitcoin(5), makeBitcoin(6)]);
+  });
+
+  it('attestations that differ in chain, height, uri, tag or payload are all kept', () => {
+    const tagA = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const tagB = new Uint8Array([8, 7, 6, 5, 4, 3, 2, 1]);
+    const different = [
+      makeBitcoin(5),
+      makeBitcoin(6),
+      makeLitecoin(5),
+      makePending('https://a.example.com'),
+      makePending('https://b.example.com'),
+      makeUnknown(tagA, new Uint8Array([1])),
+      makeUnknown(tagA, new Uint8Array([2])),
+      makeUnknown(tagB, new Uint8Array([1])),
+    ];
+    const ts = new Timestamp(MSG32);
+    for (const attestation of different) ts.addAttestation(attestation);
+    expect(ts.attestations.length).toBe(different.length);
+  });
+
+  it('equal content in separate objects is the same attestation, for every kind', () => {
+    const tag = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    const makers = [
+      () => makeLitecoin(5),
+      () => makePending('https://a.example.com'),
+      () => makeUnknown(tag, new Uint8Array([1])),
+    ];
+    for (const make of makers) {
+      const ts = new Timestamp(MSG32);
+      ts.addAttestation(make());
+      ts.addAttestation(make());
+      expect(ts.attestations).toEqual([make()]);
+    }
+  });
+
+  it('the same attestation on two different nodes stays on both', () => {
+    const ts = new Timestamp(MSG32);
+    ts.addAttestation(makeBitcoin(5));
+    ts.add(new OpSHA256()).addAttestation(makeBitcoin(5));
+    expect(ts.allAttestations().length).toBe(2);
+    expect(readTimestamp(de(reserialize(ts)), MSG32).allAttestations().length).toBe(2);
+  });
+
+  it('nodes holding different attestations are not equal', () => {
+    const a = new Timestamp(MSG32);
+    a.addAttestation(makeBitcoin(5));
+    const b = new Timestamp(MSG32);
+    b.addAttestation(makeBitcoin(6));
+    expect(a.equals(b)).toBe(false);
   });
 });
 
@@ -241,9 +529,7 @@ describe('Timestamp — merge / add', () => {
   });
 
   it('merge rechaza mensajes distintos', () => {
-    expect(() => new Timestamp(new Uint8Array([1])).merge(new Timestamp(new Uint8Array([2])))).toThrow(
-      MergeError,
-    );
+    expect(() => new Timestamp(new Uint8Array([1])).merge(new Timestamp(new Uint8Array([2])))).toThrow(MergeError);
   });
 
   it('merge rechaza algo que no es Timestamp', () => {
@@ -286,36 +572,29 @@ describe('Timestamp — recorridos', () => {
     expect(t.getAttestations().length).toBe(2);
   });
 
-  it('isTimestampComplete: solo Bitcoin/Litecoin → true (S3)', () => {
-    const withAtt = (att: ReturnType<typeof makeBitcoin>) => {
-      const t = new Timestamp(new Uint8Array([1]));
-      t.addAttestation(att);
-      return t;
-    };
-    expect(withAtt(makeBitcoin(1)).isTimestampComplete()).toBe(true);
-    expect(withAtt(makeLitecoin(1)).isTimestampComplete()).toBe(true);
-
-    const pending = new Timestamp(new Uint8Array([1]));
-    pending.addAttestation(makePending('https://a.org'));
-    expect(pending.isTimestampComplete()).toBe(false);
-
-    const unknown = new Timestamp(new Uint8Array([1]));
-    unknown.addAttestation(makeUnknown(new Uint8Array(8), new Uint8Array(0)));
-    expect(unknown.isTimestampComplete()).toBe(false);
+  it("directlyVerified is gone: which calendars to ask is the caller's choice", () => {
+    expect('directlyVerified' in new Timestamp(new Uint8Array(32))).toBe(false);
   });
 
-  it('directlyVerified devuelve los nodos que tienen attestations', () => {
-    const t = new Timestamp(MSG32);
-    const sub = t.add(new OpSHA256());
-    sub.addAttestation(makeBitcoin(1));
-    const dv = t.directlyVerified();
-    expect(dv).toEqual([sub]);
-  });
+  it('a pending attestation below another one is reached through branches, and a merge there survives a rewrite', () => {
+    const root = new Timestamp(MSG32);
+    root.addAttestation(makePending('https://alice.example'));
+    root.add(new OpAppend(new Uint8Array([1]))).addAttestation(makePending('https://bob.example'));
 
-  it('directlyVerified: a node holding an attestation returns itself', () => {
-    const t = new Timestamp(new Uint8Array([1]));
-    t.addAttestation(makeBitcoin(1));
-    expect(t.directlyVerified()).toEqual([t]);
+    const lower = root.branches[0]!.stamp;
+    expect(lower.attestations.map((a) => a.kind === 'pending' && a.uri)).toEqual(['https://bob.example']);
+
+    const answer = new Timestamp(lower.msg);
+    answer.add(new OpSHA256()).addAttestation(makeBitcoin(900000));
+    lower.merge(answer);
+
+    const sc = new StreamSerializationContext();
+    writeTimestamp(sc, root);
+    const reread = readTimestamp(new StreamDeserializationContext(sc.getOutput()), MSG32);
+    const rereadLower = reread.branches[0]!.stamp;
+    expect(reread.attestations.map((a) => a.kind)).toEqual(['pending']);
+    expect(rereadLower.attestations.map((a) => a.kind)).toEqual(['pending']);
+    expect(rereadLower.branches[0]!.stamp.attestations).toEqual([makeBitcoin(900000)]);
   });
 
   it('allTips: el msg de cada hoja sin ops', () => {
@@ -388,40 +667,7 @@ describe('Timestamp — equals', () => {
   });
 });
 
-// ─── Task 8 (Fase 5): addExisting — cross-link Merkle ────────────────────────
-
-describe('Timestamp — addExisting (cross-link Merkle)', () => {
-  it('vincula una op a un sub-timestamp existente compartiendo el objeto', () => {
-    const left = new Timestamp(new Uint8Array([0x11])); // L
-    const right = new Timestamp(new Uint8Array([0x22])); // R
-    // concat: prepend L a R → L ++ R
-    const concat = right.add(new OpPrepend(left.msg));
-    expect(Array.from(concat.msg)).toEqual([0x11, 0x22]);
-    // left: append R → debe apuntar AL MISMO objeto concat
-    const linked = left.addExisting(new OpAppend(right.msg), concat);
-    expect(linked).toBe(concat);
-    expect(left.branches.length).toBe(1);
-    expect(left.branches[0]!.stamp).toBe(concat);
-    // una attestation en concat es visible desde ambas hojas
-    concat.addAttestation(makeBitcoin(1));
-    expect(left.getAttestations().length).toBe(1);
-    expect(right.getAttestations().length).toBe(1);
-  });
-
-  it('rechaza si el resultado de la op no coincide con el msg del stamp', () => {
-    const left = new Timestamp(new Uint8Array([0x11]));
-    const wrong = new Timestamp(new Uint8Array([0x99, 0x99])); // no es L ++ R
-    expect(() => left.addExisting(new OpAppend(new Uint8Array([0x22])), wrong)).toThrow(MergeError);
-  });
-
-  it('rechaza un stamp que no es Timestamp', () => {
-    const left = new Timestamp(new Uint8Array([0x11]));
-    // @ts-expect-error deliberately invalid type
-    expect(() => left.addExisting(new OpAppend(new Uint8Array([0x22])), {})).toThrow(TypeError);
-  });
-});
-
-// ─── M2: hasBitcoinAttestation / verifyBitcoin ────────────────────────────────
+// ─── M2: hasBitcoinAttestation ────────────────────────────────
 
 // Bitcoin genesis block (80 bytes, same vector as in notary.test.ts)
 const GENESIS_RAW_HEADER_HEX_TS =
@@ -432,9 +678,7 @@ const GENESIS_RAW_HEADER_HEX_TS =
   'ffff001d' +
   '1dac2b7c';
 const GENESIS_RAW_HEADER = hexToBytes(GENESIS_RAW_HEADER_HEX_TS);
-const GENESIS_MERKLE_ROOT_INTERNAL = hexToBytes(
-  '3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a',
-);
+const GENESIS_MERKLE_ROOT_INTERNAL = hexToBytes('3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a');
 const GENESIS_TIME = 1231006505;
 
 describe('Timestamp — hasBitcoinAttestation (M2)', () => {
@@ -450,42 +694,284 @@ describe('Timestamp — hasBitcoinAttestation (M2)', () => {
     expect(ts.hasBitcoinAttestation()).toBe(false);
   });
 
-  it('isTimestampComplete() sigue funcionando igual (backward compat)', () => {
+  it('a Litecoin attestation alone is not a Bitcoin attestation', () => {
     const ts = new Timestamp(new Uint8Array(32));
-    ts.addAttestation(makeBitcoin(1));
-    expect(ts.isTimestampComplete()).toBe(true);
-    const pending = new Timestamp(new Uint8Array(32));
-    pending.addAttestation(makePending('https://a.pool.opentimestamps.org'));
-    expect(pending.isTimestampComplete()).toBe(false);
+    ts.addAttestation(makeLitecoin(100));
+    expect(ts.hasBitcoinAttestation()).toBe(false);
+  });
+
+  it('an attestation of an unknown kind alone is not a Bitcoin attestation', () => {
+    const ts = new Timestamp(new Uint8Array(32));
+    ts.addAttestation(makeUnknown(new Uint8Array(8).fill(7), new Uint8Array([1])));
+    expect(ts.hasBitcoinAttestation()).toBe(false);
+  });
+
+  it('a Bitcoin attestation deep in the tree is found from the root', () => {
+    const ts = new Timestamp(new Uint8Array(32));
+    ts.add(new OpSHA256()).add(new OpSHA256()).addAttestation(makeBitcoin(100));
+    expect(ts.hasBitcoinAttestation()).toBe(true);
+  });
+
+  it('isTimestampComplete is gone: it meant something different in every implementation', () => {
+    expect('isTimestampComplete' in new Timestamp(new Uint8Array(32))).toBe(false);
   });
 });
 
-describe('Timestamp — verifyBitcoin (M2)', () => {
-  it('devuelve block.time cuando el provider devuelve el header correcto', async () => {
-    const ts = new Timestamp(GENESIS_MERKLE_ROOT_INTERNAL);
-    ts.addAttestation(makeBitcoin(0));
-    const provider: BlockHeaderProvider = {
-      getBlockHeader: async (_height: number) => GENESIS_RAW_HEADER,
-    };
-    await expect(ts.verifyBitcoin(provider)).resolves.toBe(GENESIS_TIME);
+describe('Timestamp — checking a Bitcoin attestation is left to the caller', () => {
+  it("verifyBitcoin is gone: which attestation to check, and in what order, is the caller's policy", () => {
+    expect('verifyBitcoin' in new Timestamp(new Uint8Array(32))).toBe(false);
   });
 
-  it('throws VerificationError when the provider returns a wrong header', async () => {
+  it('a valid attestation is found behind one that fails, with allAttestations and verifyAgainstRawHeader', () => {
     const ts = new Timestamp(GENESIS_MERKLE_ROOT_INTERNAL);
+    ts.addAttestation(makeBitcoin(5));
     ts.addAttestation(makeBitcoin(0));
-    const wrongHeader = new Uint8Array(80); // todo ceros → merkle root y time no coinciden
-    const provider: BlockHeaderProvider = {
-      getBlockHeader: async (_height: number) => wrongHeader,
-    };
-    await expect(ts.verifyBitcoin(provider)).rejects.toThrow(VerificationError);
+    const headers = new Map([
+      [0, GENESIS_RAW_HEADER],
+      [5, new Uint8Array(80).fill(1)],
+    ]);
+
+    const verified: { height: number; time: number }[] = [];
+    const failed: number[] = [];
+    for (const { msg, attestation } of ts.allAttestations()) {
+      if (attestation.kind !== 'bitcoin') continue;
+      try {
+        const time = verifyAgainstRawHeader(msg, headers.get(attestation.height)!);
+        verified.push({ height: attestation.height, time });
+      } catch (err) {
+        expect(err).toBeInstanceOf(VerificationError);
+        failed.push(attestation.height);
+      }
+    }
+
+    expect(verified).toEqual([{ height: 0, time: GENESIS_TIME }]);
+    expect(failed).toEqual([5]);
+  });
+});
+
+// ─── B3: nothing outside the tree can change what the tree holds ───────────────
+
+describe('a timestamp owns its state', () => {
+  const written = (ts: Timestamp) => {
+    const ctx = new StreamSerializationContext();
+    writeTimestamp(ctx, ts);
+    return bytesToHex(ctx.getOutput());
+  };
+  const digest32 = () => new Uint8Array(32).fill(7);
+  const inputs: Array<[string, () => { input: Uint8Array; poke: () => void }]> = [
+    [
+      'a Uint8Array',
+      () => {
+        const b = digest32();
+        return {
+          input: b,
+          poke: () => {
+            b[0] = 0xff;
+          },
+        };
+      },
+    ],
+    [
+      'a Node Buffer',
+      () => {
+        const b = Buffer.alloc(32, 7);
+        return {
+          input: b,
+          poke: () => {
+            b[0] = 0xff;
+          },
+        };
+      },
+    ],
+    [
+      'a view into a larger buffer',
+      () => {
+        const big = new Uint8Array(64).fill(7);
+        return {
+          input: big.subarray(16, 48),
+          poke: () => {
+            big[16] = 0xff;
+          },
+        };
+      },
+    ],
+  ];
+
+  for (const [name, make] of inputs) {
+    it(`the digest does not follow later writes to ${name} it was built from`, () => {
+      const { input, poke } = make();
+      const ts = new Timestamp(input);
+      poke();
+      expect(bytesToHex(ts.getDigest())).toBe('07'.repeat(32));
+    });
+
+    it(`writing into the bytes it hands out leaves the digest alone (built from ${name})`, () => {
+      const ts = new Timestamp(make().input);
+      ts.add(new OpSHA256()).addAttestation(makeBitcoin(1));
+      ts.msg[0] = 0xee;
+      ts.getDigest()[0] = 0xee;
+      ts.allTips()[0]!.fill(0xee);
+      ts.allAttestations()[0]!.msg.fill(0xee);
+      expect(bytesToHex(ts.msg)).toBe('07'.repeat(32));
+      expect(bytesToHex(ts.allAttestations()[0]!.msg)).toBe(bytesToHex(new OpSHA256().call(digest32())));
+    });
+  }
+
+  it('msg cannot be replaced', () => {
+    const ts = new Timestamp(digest32());
+    expect(() => {
+      (ts as { msg: Uint8Array }).msg = new Uint8Array(32);
+    }).toThrow(TypeError);
+    expect(bytesToHex(ts.getDigest())).toBe('07'.repeat(32));
   });
 
-  it('throws VerificationError when the tree holds no Bitcoin attestation', async () => {
-    const ts = new Timestamp(new Uint8Array(32));
-    ts.addAttestation(makePending('https://a.pool.opentimestamps.org'));
-    const provider: BlockHeaderProvider = {
-      getBlockHeader: async () => new Uint8Array(80),
-    };
-    await expect(ts.verifyBitcoin(provider)).rejects.toThrow(VerificationError);
+  it('changing an attestation after adding it does not change what is written', () => {
+    const ts = new Timestamp(digest32());
+    const att = makeBitcoin(5) as { height: number; tag: Uint8Array };
+    ts.addAttestation(att as Attestation);
+    att.height = 9;
+    att.tag[0] = 0xee;
+    expect(written(ts)).toBe('000588960d73d719010105');
+  });
+
+  it('changing the bytes of a pending attestation after adding it keeps the file readable', () => {
+    const ts = new Timestamp(digest32());
+    const att = makePending('https://a.example');
+    ts.addAttestation(att);
+    att.uriBytes[0] = 0x20;
+    const reread = readTimestamp(de(hexToBytes(written(ts))), digest32());
+    expect(reread.attestations[0]).toMatchObject({ kind: 'pending', uri: 'https://a.example' });
+  });
+
+  it('changing the payload of an unknown attestation after adding it does not change what is written', () => {
+    const ts = new Timestamp(digest32());
+    const att = makeUnknown(new Uint8Array(8).fill(9), new Uint8Array([1, 2, 3]));
+    ts.addAttestation(att);
+    att.payload[0] = 0xff;
+    expect(written(ts)).toBe('00' + '09'.repeat(8) + '03010203');
+  });
+
+  it('the attestations it hands out cannot be edited', () => {
+    const ts = new Timestamp(digest32());
+    ts.addAttestation(makeBitcoin(5));
+    const stored = readTimestamp(de(hexToBytes(written(ts))), digest32());
+    for (const node of [ts, stored]) {
+      for (const handed of [
+        node.attestations[0]!,
+        node.allAttestations()[0]!.attestation,
+        node.getAttestations()[0]!,
+      ]) {
+        expect(() => {
+          (handed as { height: number }).height = 9;
+        }).toThrow(TypeError);
+        handed.tag[0] = 0xee;
+      }
+      expect(written(node)).toBe('000588960d73d719010105');
+    }
+  });
+
+  it('an attestation edited after adding cannot come back as a duplicate', () => {
+    const ts = new Timestamp(digest32());
+    const att = makeBitcoin(5) as { height: number };
+    ts.addAttestation(att as Attestation);
+    att.height = 9;
+    ts.addAttestation(makeBitcoin(9));
+    ts.addAttestation(makeBitcoin(9));
+    expect(ts.attestations.map((a) => (a as { height: number }).height).sort()).toEqual([5, 9]);
+  });
+
+  it('two timestamps that are equal write the same bytes even after outside edits', () => {
+    const a = new Timestamp(digest32());
+    const att = makeBitcoin(5) as { height: number };
+    a.addAttestation(att as Attestation);
+    const b = new Timestamp(digest32());
+    b.addAttestation(makeBitcoin(5));
+    att.height = 6;
+    expect(a.equals(b)).toBe(true);
+    expect(written(a)).toBe(written(b));
+  });
+
+  it('changing the argument an operation hands out does not change its branch', () => {
+    const ts = new Timestamp(digest32());
+    const op = new OpAppend(new Uint8Array([0xaa]));
+    const child = ts.add(op);
+    child.addAttestation(makeBitcoin(1));
+    op.arg[0] = 0xbb;
+    expect(written(ts)).toBe('f001aa000588960d73d719010101');
+    expect(bytesToHex(child.msg)).toBe(bytesToHex(op.call(ts.msg)));
+  });
+
+  it('an operation already added cannot be turned into a second copy of another branch', () => {
+    const ts = new Timestamp(digest32());
+    const op = new OpAppend(new Uint8Array([0xaa]));
+    ts.add(op).addAttestation(makeBitcoin(1));
+    op.arg[0] = 0xbb;
+    ts.add(new OpAppend(new Uint8Array([0xbb]))).addAttestation(makeBitcoin(2));
+    const reread = readTimestamp(de(hexToBytes(written(ts))), digest32());
+    expect(reread.branches.map((b) => bytesToHex((b.op as OpAppend).arg))).toEqual(['aa', 'bb']);
+  });
+
+  it('a branch it hands out cannot be pointed at another operation or timestamp', () => {
+    const ts = new Timestamp(digest32());
+    ts.add(new OpSHA256()).addAttestation(makeBitcoin(1));
+    const before = written(ts);
+    const branch = ts.branches[0]! as { op: Op; stamp: Timestamp };
+    expect(() => {
+      branch.stamp = new Timestamp(new Uint8Array(32));
+    }).toThrow(TypeError);
+    expect(() => {
+      branch.op = new OpReverse();
+    }).toThrow(TypeError);
+    expect(() => {
+      (ts.branches as Array<unknown>).pop();
+    }).toThrow(TypeError);
+    expect(written(ts)).toBe(before);
+  });
+
+  it('a branch it hands out still reaches the live sub-timestamp', () => {
+    const ts = new Timestamp(digest32());
+    const child = ts.add(new OpSHA256());
+    expect(ts.branches[0]!.stamp).toBe(child);
+  });
+
+  it('after a merge, editing what the source was built with does not change the target', () => {
+    const source = new Timestamp(digest32());
+    const op = new OpAppend(new Uint8Array([0xaa]));
+    const att = makeBitcoin(5) as { height: number };
+    source.add(op).addAttestation(att as Attestation);
+    const target = new Timestamp(digest32());
+    target.merge(source);
+    op.arg[0] = 0xbb;
+    att.height = 9;
+    expect(written(target)).toBe('f001aa000588960d73d719010105');
+  });
+});
+
+describe('Timestamp — an Ethereum attestation is an unknown one, kept byte for byte (R4)', () => {
+  const rewritten = (hex: string): string =>
+    bytesToHex(Timestamp.deserialize(hexToBytes(hex), MSG32).serializeToBytes());
+
+  it('two of them in a node are written in the order of their payload bytes, whatever the order read', () => {
+    const height256First = 'ff0030fe8087b5c7ead70280020030fe8087b5c7ead702ff01';
+    expect(rewritten('ff0030fe8087b5c7ead702ff010030fe8087b5c7ead7028002')).toBe(height256First);
+    expect(rewritten(height256First)).toBe(height256First);
+  });
+
+  it('a padded height inside the payload is not rewritten', () => {
+    expect(rewritten('0030fe8087b5c7ead7028100')).toBe('0030fe8087b5c7ead7028100');
+  });
+
+  it('the same height written in two ways stays as two attestations', () => {
+    const both = 'ff0030fe8087b5c7ead701010030fe8087b5c7ead7028100';
+    expect(Timestamp.deserialize(hexToBytes(both), MSG32).attestations).toHaveLength(2);
+    expect(rewritten(both)).toBe(both);
+  });
+
+  it.each([
+    ['an empty payload', '0030fe8087b5c7ead700'],
+    ['a byte after the height', '0030fe8087b5c7ead7020100'],
+    ['a height above 32 bits', '0030fe8087b5c7ead7058080808010'],
+  ])('%s is read and written back', (_case, hex) => {
+    expect(rewritten(hex)).toBe(hex);
   });
 });

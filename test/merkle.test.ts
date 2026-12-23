@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { catSha256, catSha256d, makeMerkleTree } from '../src/merkle.js';
+import { catSha256, makeMerkleTree } from '../src/merkle.js';
 import { EmptyMerkleTreeError } from '../src/errors.js';
 import { Timestamp } from '../src/timestamp.js';
 import { OpAppend, OpPrepend, OpSHA256 } from '../src/ops.js';
 import { makeBitcoin } from '../src/notary.js';
+import { bytesToHex } from '../src/utils.js';
 
 describe('catSha256', () => {
   it('la punta es SHA256(left.msg ++ right.msg)', () => {
@@ -39,8 +40,8 @@ describe('catSha256', () => {
     const right = new Timestamp(new Uint8Array([0x02]));
     const tip = catSha256(left, right);
     tip.addAttestation(makeBitcoin(5));
-    expect(left.isTimestampComplete()).toBe(true);
-    expect(right.isTimestampComplete()).toBe(true);
+    expect(left.hasBitcoinAttestation()).toBe(true);
+    expect(right.hasBitcoinAttestation()).toBe(true);
   });
 
   it('rechaza argumentos que no son Timestamp', () => {
@@ -49,27 +50,6 @@ describe('catSha256', () => {
     expect(() => catSha256(t, {})).toThrow(TypeError);
     // @ts-expect-error deliberately invalid input
     expect(() => catSha256({}, t)).toThrow(TypeError);
-  });
-});
-
-describe('catSha256d', () => {
-  it('la punta es SHA256(SHA256(left.msg ++ right.msg))', () => {
-    const left = new Timestamp(new Uint8Array([0x01]));
-    const right = new Timestamp(new Uint8Array([0x02]));
-    const tip = catSha256d(left, right);
-    const once = new OpSHA256().call(new Uint8Array([0x01, 0x02]));
-    const twice = new OpSHA256().call(once);
-    expect(Array.from(tip.msg)).toEqual(Array.from(twice));
-  });
-
-  it('no duplica ramas al llamarse dos veces sobre las mismas hojas (dedup, B2)', () => {
-    const left = new Timestamp(new Uint8Array([0x01]));
-    const right = new Timestamp(new Uint8Array([0x02]));
-    const first = catSha256d(left, right);
-    const second = catSha256d(left, right);
-    expect(second).toBe(first); // mismo nodo doble, no uno nuevo
-    expect(right.branches.length).toBe(1); // una sola rama OpPrepend
-    expect(left.branches.length).toBe(1); // una sola rama OpAppend
   });
 });
 
@@ -85,9 +65,7 @@ describe('makeMerkleTree', () => {
     const a = new Timestamp(new Uint8Array([0x01]));
     const b = new Timestamp(new Uint8Array([0x02]));
     const root = makeMerkleTree([a, b]);
-    expect(Array.from(root.msg)).toEqual(
-      Array.from(new OpSHA256().call(new Uint8Array([0x01, 0x02]))),
-    );
+    expect(Array.from(root.msg)).toEqual(Array.from(new OpSHA256().call(new Uint8Array([0x01, 0x02]))));
   });
 
   it('MMR structure for 3 leaves: root = SHA256(SHA256(a ++ b) ++ c)', () => {
@@ -100,12 +78,27 @@ describe('makeMerkleTree', () => {
     expect(Array.from(root.msg)).toEqual(Array.from(abc));
   });
 
+  // Roots of python-opentimestamps for leaves 00, 01, 02… ("manually calculated w/ pen-and-paper",
+  // opentimestamps/tests/core/test_timestamp.py at 8c3dc6f): the expected value is not this library's.
+  it.each([
+    [1, '00'],
+    [2, 'b413f47d13ee2fe6c845b2ee141af81de858df4ec549a58b7970bb96645bc8d2'],
+    [3, 'e6aa639123d8aac95d13d365ec3779dade4b49c083a8fed97d7bfc0d89bb6a5e'],
+    [4, '7699a4fdd6b8b6908a344f73b8f05c8e1400f7253f544602c442ff5c65504b24'],
+    [5, 'aaa9609d0c949fee22c1c941a4432f32dc1c2de939e4af25207f0dc62df0dbd8'],
+    [6, 'ebdb4245f648b7e77b60f4f8a99a6d0529d1d372f98f35478b3284f16da93c06'],
+    [7, 'ba4603a311279dea32e8958bfb660c86237157bf79e6bfee857803e811d91b8f'],
+  ])('%i one-byte leaves give the root the reference gives', (count, root) => {
+    const leaves = Array.from({ length: count }, (_, i) => new Timestamp(Uint8Array.of(i)));
+    expect(bytesToHex(makeMerkleTree(leaves).msg)).toBe(root);
+  });
+
   it('one attestation at the root completes ALL leaves (5 leaves, odd case)', () => {
     const leaves = [0x01, 0x02, 0x03, 0x04, 0x05].map((b) => new Timestamp(new Uint8Array([b])));
     const root = makeMerkleTree(leaves);
     root.addAttestation(makeBitcoin(42));
     for (const leaf of leaves) {
-      expect(leaf.isTimestampComplete()).toBe(true);
+      expect(leaf.hasBitcoinAttestation()).toBe(true);
     }
   });
 

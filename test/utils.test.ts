@@ -1,7 +1,7 @@
 // test/utils.test.ts
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
-import { hexToBytes, bytesToHex, textToBytes, bytesToText, bytesEqual, compareBytes, randBytes } from '../src/utils.js';
+import { hexToBytes, bytesToHex, bytesEqual, compareBytes } from '../src/utils.js';
 
 describe('hexToBytes / bytesToHex', () => {
   it('empty hex → empty array', () => {
@@ -34,12 +34,6 @@ describe('hexToBytes / bytesToHex', () => {
   });
 });
 
-describe('texto', () => {
-  it('roundtrip UTF-8', () => {
-    expect(bytesToText(textToBytes('áé你好'))).toBe('áé你好');
-  });
-});
-
 describe('comparison', () => {
   it('bytesEqual', () => {
     expect(bytesEqual(new Uint8Array([1, 2]), new Uint8Array([1, 2]))).toBe(true);
@@ -51,32 +45,5 @@ describe('comparison', () => {
     expect(compareBytes(new Uint8Array([1]), new Uint8Array([2]))).toBeLessThan(0);
     expect(compareBytes(new Uint8Array([1, 2]), new Uint8Array([1]))).toBeGreaterThan(0);
     expect(compareBytes(new Uint8Array([5]), new Uint8Array([5]))).toBe(0);
-  });
-});
-
-describe('randBytes', () => {
-  it('devuelve Uint8Array de la longitud pedida', () => {
-    const r = randBytes(16);
-    expect(r).toBeInstanceOf(Uint8Array);
-    expect(r.length).toBe(16);
-  });
-
-  it('n=0 → empty Uint8Array', () => {
-    expect(randBytes(0)).toEqual(new Uint8Array(0));
-  });
-
-  it('throws when crypto is unavailable (fail-closed, never Math.random)', () => {
-    const original = globalThis.crypto;
-    // @ts-expect-error forzamos ausencia de crypto
-    delete (globalThis as { crypto?: Crypto }).crypto;
-    try {
-      expect(() => randBytes(8)).toThrow(/crypto/i);
-    } finally {
-      (globalThis as { crypto?: Crypto }).crypto = original;
-    }
-  });
-
-  it('lanza si n < 0', () => {
-    expect(() => randBytes(-1)).toThrow(/n must be/i);
   });
 });

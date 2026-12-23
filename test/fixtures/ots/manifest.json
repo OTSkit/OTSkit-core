@@ -1,0 +1,501 @@
+{
+  "reference": "python-opentimestamps@8c3dc6fbdf6fcba054e78643e9df5eccd8c9fce4",
+  "files": [
+    {
+      "path": "java-opentimestamps/hello-world.txt.eth.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/java-opentimestamps",
+        "commit": "81863915ea218354e9c84cae0c522b85d1dc9f91",
+        "path": "examples/hello-world.txt.eth.ots"
+      },
+      "bytes": 501,
+      "sha256": "771918f30c21ae3dd7c2ae2de3cbf0a5610b0479574d93bf7b52cdd819d4c8ec",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "03ba204e50d126e4674c005e04d82e84c21366780af1f43bd54a37816b6ab340",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "58b93e271de2d8971f25fd7829d15a42890d17f2f7f7ff4df7ba35e2a406a4d0a6ca0ddf03e1d5e5004ccbe2",
+          "kind": "pending",
+          "uri": "https://eth.ots.eternitywall.com"
+        },
+        {
+          "msg": "512b90d3836f63d930d1fff92d8355ea82769c27771ceb9b2d2e27f3cc2a73b8",
+          "kind": "unknown",
+          "tag": "30fe8087b5c7ead7",
+          "payload": "eab5c801"
+        }
+      ]
+    },
+    {
+      "path": "javascript-opentimestamps/osdsp.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/javascript-opentimestamps",
+        "commit": "c07ba8be0dae4e8721a84f32820abf7b2547a6ce",
+        "path": "examples/osdsp.txt.ots"
+      },
+      "bytes": 1457,
+      "sha256": "080ccfea9748ea0c7ee1abe0a11d6ce7745bed5b2d881fe1f24b59ba6373ecdd",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "397a00836979837319bdd350aa93bcc2798e94e08ab00f32f355e5ebe7837c2b",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "39780753a0e7785eea0fabafa8fbef1ef2539d26f6cbf3beac738a1de0e74f3c",
+          "kind": "bitcoin",
+          "height": 523364,
+          "blockTime": 1526719849
+        },
+        {
+          "msg": "5affdc4e1090e6e90a30a2d885b01001ad6f402c84a3445a07507f9813513c1a37132208f6548d220342e113",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "5affdc4e94e9623d7404a796c6ffc2664f27932c5f04cf7fa85001daa26f3c69bd5e03e6b93040fd06355849",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "5affdc4e9ca8db900367fd8d74967d67d57dbad0f3cdc715d217dfd5d07a4dbb1eacec03384e62331c930912",
+          "kind": "pending",
+          "uri": "https://finney.calendar.eternitywall.com"
+        },
+        {
+          "msg": "5affdc4f6bf0251bebfceb86f6c2e06ce715a06a65362e34a587f1808b4bab7ff625f646447dd8439ad3a8f6",
+          "kind": "pending",
+          "uri": "https://btc.calendar.catallaxy.com"
+        }
+      ]
+    },
+    {
+      "path": "javascript-opentimestamps/ripemd160/README.md.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/javascript-opentimestamps",
+        "commit": "c07ba8be0dae4e8721a84f32820abf7b2547a6ce",
+        "path": "examples/ripemd160/README.md.ots"
+      },
+      "bytes": 445,
+      "sha256": "cf8a9f27e6c40b55f14f80c3c6169401a7790c2f8a16e4c21a83c25a01803125",
+      "valid": true,
+      "fileHashOp": "ripemd160",
+      "fileDigest": "0423ced4914bc5e47aeda314b5993b7bd796fe00",
+      "roundtrip": "canonical",
+      "canonicalSha256": "de893da3d599bbd1df4336119db99608c0ea50412fbc08d0079e718f4d527853",
+      "attestations": [
+        {
+          "msg": "5aaa523d23d28b7c856f513256db6f54780a5a3916e47e1a905344ce99dc7d643edf837d4664e75b695f322b",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "5aaa523d66581cf4aa250590a66df884013284c19be941ea2381d0a381a6537020ab8100d6c357cdf91e4b16",
+          "kind": "pending",
+          "uri": "https://finney.calendar.eternitywall.com"
+        },
+        {
+          "msg": "5aaa523d98e7749616be9cc9dd920bed3b8704df9b3200a3ad0f6bda5866cdcbb920d64e6e335d9022fb8e4d",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/bad-stamp.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/bad-stamp.txt.ots"
+      },
+      "bytes": 688,
+      "sha256": "ffea851e316c968e5142df3ea8aa668621d2fec30153e0bd0ef912782e2af7cc",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "7e3717bbe020f53cdc6c40154a1a8e55bddc13a28c8bb3c82e9ee64b81b44872",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "921f81b9147c9aebe712d7805d810cf0f762479967e4c26008178277b89db41b",
+          "kind": "bitcoin",
+          "height": 358391,
+          "blockTime": null
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/bitcoin.pdf.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/bitcoin.pdf.ots"
+      },
+      "bytes": 1746,
+      "sha256": "3d3ec15890e6ee66cfe6a84d4bb2805fa66e59a569b4fad86d4b8c2a71859620",
+      "valid": true,
+      "fileHashOp": "sha1",
+      "fileDigest": "8de2fdb04edce612738eb51e14ecc426381f8ed8",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "76086b72bf393f2c72e3c8c4d07d6844abbd63de4af16c35522d522e8d9f9898",
+          "kind": "bitcoin",
+          "height": 465751,
+          "blockTime": 1494420461
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/different-blockchains.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/different-blockchains.txt.ots"
+      },
+      "bytes": 1705,
+      "sha256": "f5c9b3c73ee7858e8349d3c1f9c4c78fa13596d7cbc42dd577bd1bb0699891b2",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "62c8b090faa21ee5f2e75399d4909e1e27a00ade7dca8f219c6fd34f54de3494",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "9ae69a8ba5bb6eadb6feaa4c9b58495819623a9bb616a5eebab10ff02c19192a",
+          "kind": "bitcoin",
+          "height": 455605,
+          "blockTime": 1488561937
+        },
+        {
+          "msg": "58b93f93416084d8c6e7ad0a6df1e4b789feffcbbb496280996e0681c10602db2656648d2035d407feee535c",
+          "kind": "pending",
+          "uri": "https://eth.ots.eternitywall.com"
+        },
+        {
+          "msg": "58b93f945ddc124a2779e5b9d502d192e65551231a772f5fa977d88f78c8ecba779031f5c0de8cff8565eb37",
+          "kind": "pending",
+          "uri": "https://ots.eternitywall.it"
+        },
+        {
+          "msg": "c0909480bbefeca8c607fd169df2f57c7ec95e4c53484f24d73130c428fb208c",
+          "kind": "unknown",
+          "tag": "30fe8087b5c7ead7",
+          "payload": "81b6c801"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/empty.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/empty.ots"
+      },
+      "bytes": 3812,
+      "sha256": "3bc98a0c89639e3e0b717701877a849bb8b38147402dfb19643cb3bd39894535",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "715b7e36276a66d842e56dd102c9d9eddfe4d9f2dfa908ae31157ac2c2fd29db",
+          "kind": "bitcoin",
+          "height": 129405,
+          "blockTime": 1307549734
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/gdp2q25-2nd.pdf.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/gdp2q25-2nd.pdf.ots"
+      },
+      "bytes": 650,
+      "sha256": "0a63adf8a7b47b68d42aec05f365f78a631e64f734b8af5bc594188ee2d751e9",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "c70972a12908b73c2407d9cc6842ba2a02203a690f3090cd29f30c45f0cfd93d",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "ae390025e12b85acb0cf0472c8e42ad40f78a9c6c1d832198e98294199316193",
+          "kind": "bitcoin",
+          "height": 912095,
+          "blockTime": 1756386670
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/hello-world.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/hello-world.txt.ots"
+      },
+      "bytes": 688,
+      "sha256": "be61ecb940db2e4a6f89fbed59c8d4f7f74fa756cbc1fad1ad7aabcb2bf59c30",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "03ba204e50d126e4674c005e04d82e84c21366780af1f43bd54a37816b6ab340",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "007ee445d23ad061af4a36b809501fab1ac4f2d7e7a739817dd0cbb7ec661b8a",
+          "kind": "bitcoin",
+          "height": 358391,
+          "blockTime": 1432827678
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/incomplete.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/incomplete.txt.ots"
+      },
+      "bytes": 175,
+      "sha256": "95673f2878cbcfdddded530bd2ad5f3fb04e13d2e659760d7c1386346fdd036c",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "05c4f616a8e5310d19d938cfd769864d7f4ccdc2ca8b479b10af83564b097af9",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "57cfa5c46716df9bd9e83595bce439c58108d8fcc1678f30d4c6731c3f1fa6c79ed712c66fb1ac8d4e4eb0e7",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/invalid/bad-major-version.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/invalid/bad-major-version.ots"
+      },
+      "bytes": 221,
+      "sha256": "7e8c585cc6669f216cff6ee2a322cd2e8856d5d878f72aa2b89803188e37a747",
+      "valid": false,
+      "referenceError": "UnsupportedMajorVersion"
+    },
+    {
+      "path": "opentimestamps-client/invalid/exceeds-max-msg-length.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/invalid/exceeds-max-msg-length.ots"
+      },
+      "bytes": 263,
+      "sha256": "0adc53bb9768ae961bd40861298af030e059f1915163abbe9177eac389a61905",
+      "valid": false,
+      "referenceError": "DeserializationError"
+    },
+    {
+      "path": "opentimestamps-client/invalid/invalid-file-digest-type.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/invalid/invalid-file-digest-type.ots"
+      },
+      "bytes": 221,
+      "sha256": "68aa269dc4ff27a9b76891d9a4423408f10d0413c2c429f9237ce9bfa2ca690b",
+      "valid": false,
+      "referenceError": "DeserializationError"
+    },
+    {
+      "path": "opentimestamps-client/known-and-unknown-notary.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/known-and-unknown-notary.txt.ots"
+      },
+      "bytes": 265,
+      "sha256": "f49b05b941c4d2512b0f0569b57c2592d501ef6036f7965d667eae07b80721aa",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "d288b2ee212b01e3e5f6d333df3a4d53f292cc3f07b09013c0b40c8e7dcb9c03",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "57e89f38173f127e0e8832929232858ca0b7241229d535b22073144a1a433b5aaa5d6cf473c6dc4d0cbc29f0",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "57e89f37c0b849c680f7c6e13c719a3bfa96ce53c83095eca7c5a244ca991aeebbc87a4e62df56371ae23d8d",
+          "kind": "unknown",
+          "tag": "0102030405060708",
+          "payload": "78787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/merkle1.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/merkle1.txt.ots"
+      },
+      "bytes": 335,
+      "sha256": "90ba8251d3f3c67e7a0f1610503912b522deeac4662267f8b38d7e81d697c300",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "d32fee9a827f5a0d580f80beb7edce662dd99fcd6591e4ef8a6244403df0b7c9",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "57d982df8b35bc0a91a93d6d17e0162868dc123bc8b1bbfab22af9268f7fea70376b5cb0b1f26e2e55590477",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "57d982e0a2181eb7fd470600d82119b73d7ae5da2d8c84db7d55fd45b568fac036d86f906644ef713071762a",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/merkle2.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/merkle2.txt.ots"
+      },
+      "bytes": 335,
+      "sha256": "3603fe0d3de5cde8408c1ce2c79210c9428a4e30c24a79b702f99ff1702f02f5",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "8bd5a5f07b4451c29756df5eb51d194fb5b20c7e89812d877bbad30d871c582f",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "57d982df8b35bc0a91a93d6d17e0162868dc123bc8b1bbfab22af9268f7fea70376b5cb0b1f26e2e55590477",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "57d982e0a2181eb7fd470600d82119b73d7ae5da2d8c84db7d55fd45b568fac036d86f906644ef713071762a",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/merkle3.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/merkle3.txt.ots"
+      },
+      "bytes": 300,
+      "sha256": "ad1f4b14c09dc037afbbc3bea91c3e464df668b994c034bdf11d3eda5d3fc082",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "3966a69fc344107bb4f30c574305d9b4508df2cb8e65dd46007a2cfb116b9579",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "57d982df8b35bc0a91a93d6d17e0162868dc123bc8b1bbfab22af9268f7fea70376b5cb0b1f26e2e55590477",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "57d982e0a2181eb7fd470600d82119b73d7ae5da2d8c84db7d55fd45b568fac036d86f906644ef713071762a",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/sha1/a-or-b.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/sha1/a-or-b.ots"
+      },
+      "bytes": 1287,
+      "sha256": "0ac37bbc1b8545636597183c7ec2c9f37ff44bf3363d0aa845bc02cfa6e0b5eb",
+      "valid": true,
+      "fileHashOp": "sha1",
+      "fileDigest": "f92d74e3874587aaf443d1db961d4e26dde13e9c",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "267c8a43b9bf4968356f85f313943ef8371d106b4c6f67b2c4a8b05c3a30c940",
+          "kind": "bitcoin",
+          "height": 466906,
+          "blockTime": 1495071945
+        },
+        {
+          "msg": "591c5c7935c1c5d0980c54010cab2751ac8181b2a1aa51b8a7f956835f9081adb4ac2230e57a4a72601feb90",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "591c5c79d5103f9ad3914c8b9b8a4261736c05cb0d576f498e5290e3862f8280c9618ea0ffe6d743d8ab7c9a",
+          "kind": "pending",
+          "uri": "https://finney.calendar.eternitywall.com"
+        },
+        {
+          "msg": "591c5c7a85830d62b246bdce8c756ac7c76a39e475a1f90b89037eae1f3d51b25824caa91673ac7140bf73ba",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/two-calendars.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/two-calendars.txt.ots"
+      },
+      "bytes": 265,
+      "sha256": "1f0fe002dc50f6bc96bcab1fffa9d22f8fa71ac1f99b91bd5ece04d06d8b4d64",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "efaa174f68e59705757460f4f7d204bd2b535cfd194d9d945418732129404ddb",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "57d46515fdd8c2334c77b1f204338bb2178d73e523988d7dcda13259d3a099f31623755deadd66b1688d5574",
+          "kind": "pending",
+          "uri": "https://alice.btc.calendar.opentimestamps.org"
+        },
+        {
+          "msg": "57d4651676e9ac3b3b57c1584828ea5162979c96483a03c87c69a1b8614d1cbaf387e0f5647b90ea1b270a97",
+          "kind": "pending",
+          "uri": "https://bob.btc.calendar.opentimestamps.org"
+        }
+      ]
+    },
+    {
+      "path": "opentimestamps-client/unknown-notary.txt.ots",
+      "source": {
+        "repository": "https://github.com/opentimestamps/opentimestamps-client",
+        "commit": "f3a9e92e4dcb89ed93396d71ec808b3290a438c4",
+        "path": "examples/unknown-notary.txt.ots"
+      },
+      "bytes": 175,
+      "sha256": "8e9b2d5941745ce822e01c8aedf3725671960d0932699107d4531db7df3c841e",
+      "valid": true,
+      "fileHashOp": "sha256",
+      "fileDigest": "dcc21d1d1f42a436a2a07fc915dec04db41b83c898845948c3d664b6660f4f91",
+      "roundtrip": "exact",
+      "attestations": [
+        {
+          "msg": "57e89d286d747eb37844e2f7a3e47f883487015a068004e8763af2e68e22f5bc558c3b72fd28d6202633185c",
+          "kind": "unknown",
+          "tag": "0102030405060708",
+          "payload": "78787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878"
+        }
+      ]
+    }
+  ]
+}

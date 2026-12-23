@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import { createHash } from 'node:crypto'; // test oracle ONLY; not a runtime dependency
+import { BOUNDARY_LENGTHS, largestUint8ArrayMadeBy, viewInsideBuffer } from './allocations.js';
 import { sha1 } from '../../src/hashes/sha1.js';
 import { bytesToHex, textToBytes } from '../../src/utils.js';
 
@@ -38,5 +39,15 @@ describe('sha1', () => {
     const copy = msg.slice();
     expect(sha1(msg)).not.toBe(sha1(msg));
     expect(Array.from(msg)).toEqual(Array.from(copy));
+  });
+
+  it('hashing a document does not make another copy of it (R9)', () => {
+    const document = new Uint8Array(2 ** 20);
+    expect(largestUint8ArrayMadeBy(() => sha1(document))).toBeLessThanOrEqual(128);
+  });
+
+  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer (R9)', (length) => {
+    const msg = viewInsideBuffer(length);
+    expect(bytesToHex(sha1(msg))).toBe(createHash('sha1').update(msg).digest('hex'));
   });
 });

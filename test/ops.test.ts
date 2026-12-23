@@ -1,18 +1,50 @@
 // test/ops.test.ts
 import { describe, it, expect } from 'vitest';
 import {
-  Op, OpAppend, OpPrepend, OpReverse, OpHexlify,
-  OpSHA1, OpRIPEMD160, OpSHA256, CryptOp, buildTagTable,
+  type Op,
+  OpAppend,
+  OpPrepend,
+  OpReverse,
+  OpHexlify,
+  OpSHA1,
+  OpRIPEMD160,
+  OpSHA256,
+  CryptOp,
+  buildTagTable,
+  hashFile,
+  readOp,
+  writeOp,
+  MAX_MSG_LENGTH,
 } from '../src/ops.js';
-import { ResultTooLongError, MessageTooLongError, UnknownOperationError, OversizedDataError, TruncatedStreamError } from '../src/errors.js';
+import { OpKECCAK256 } from '../src/index.js';
+import {
+  OpExecutionError,
+  ResultTooLongError,
+  MessageTooLongError,
+  UnknownOperationError,
+  OversizedDataError,
+  UndersizedDataError,
+  TruncatedStreamError,
+} from '../src/errors.js';
 import { StreamSerializationContext, StreamDeserializationContext } from '../src/context.js';
 import { bytesToHex } from '../src/utils.js';
 
-const out = (op: { serialize(c: StreamSerializationContext): void }) => {
+const readFirstOp = (ctx: StreamDeserializationContext): Op => readOp(ctx, ctx.readByte());
+
+const out = (op: Op) => {
   const c = new StreamSerializationContext();
-  op.serialize(c);
+  writeOp(c, op);
   return Array.from(c.getOutput());
 };
+
+function thrownBy(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected a throw');
+}
 
 describe('OpAppend', () => {
   it('TAG y tagName', () => {
@@ -50,7 +82,9 @@ describe('OpAppend', () => {
 });
 
 describe('OpPrepend', () => {
-  it('TAG', () => { expect(OpPrepend.TAG).toBe(0xf1); });
+  it('TAG', () => {
+    expect(OpPrepend.TAG).toBe(0xf1);
+  });
   it('call concatena el prefijo', () => {
     expect(Array.from(new OpPrepend(new Uint8Array([3, 4])).call(new Uint8Array([1, 2])))).toEqual([3, 4, 1, 2]);
   });
@@ -75,6 +109,14 @@ describe('OpReverse', () => {
   it('serialize → [tag]', () => {
     expect(out(new OpReverse())).toEqual([0xf2]);
   });
+  it('an empty message is refused: the result would be the message itself', () => {
+    const error = thrownBy(() => new OpReverse().call(new Uint8Array(0)));
+    expect(error).toBeInstanceOf(OpExecutionError);
+    expect(error).toMatchObject({ code: 'OTS_OP_EXECUTION_FAILED' });
+  });
+  it('a one-byte message is reversed to itself', () => {
+    expect(Array.from(new OpReverse().call(new Uint8Array([7])))).toEqual([7]);
+  });
   it('equals solo por tipo', () => {
     expect(new OpReverse().equals(new OpReverse())).toBe(true);
     expect(new OpReverse().equals(new OpHexlify())).toBe(false);
@@ -82,12 +124,19 @@ describe('OpReverse', () => {
 });
 
 describe('OpHexlify', () => {
-  it('TAG', () => { expect(OpHexlify.TAG).toBe(0xf3); });
+  it('TAG', () => {
+    expect(OpHexlify.TAG).toBe(0xf3);
+  });
   it('call produces the ASCII hex representation', () => {
     expect(Array.from(new OpHexlify().call(new Uint8Array([0xde, 0xad])))).toEqual([0x64, 0x65, 0x61, 0x64]);
   });
   it('serialize → [tag]', () => {
     expect(out(new OpHexlify())).toEqual([0xf3]);
+  });
+  it('an empty message is refused: the result would be the message itself', () => {
+    const error = thrownBy(() => new OpHexlify().call(new Uint8Array(0)));
+    expect(error).toBeInstanceOf(OpExecutionError);
+    expect(error).toMatchObject({ code: 'OTS_OP_EXECUTION_FAILED' });
   });
   it('rejects messages > 2048 bytes (own limit)', () => {
     expect(() => new OpHexlify().call(new Uint8Array(2049))).toThrow(/exceeds/);
@@ -138,76 +187,248 @@ describe('CryptOps', () => {
   });
 });
 
+describe('OpKECCAK256 (A8)', () => {
+  it('has tag 0x67 and the name keccak256', () => {
+    expect(OpKECCAK256.TAG).toBe(0x67);
+    expect(new OpKECCAK256().tagName).toBe('keccak256');
+  });
+  it('is a tree operation, not a file hash operation', () => {
+    expect(new OpKECCAK256()).not.toBeInstanceOf(CryptOp);
+  });
+  it('applies the original Keccak-256 to the message', () => {
+    expect(bytesToHex(new OpKECCAK256().call(new Uint8Array(0)))).toBe(
+      'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470',
+    );
+  });
+  it('is written as the single byte 0x67', () => {
+    expect(out(new OpKECCAK256())).toEqual([0x67]);
+  });
+  it('is read back from the byte 0x67', () => {
+    expect(readFirstOp(new StreamDeserializationContext(new Uint8Array([0x67])))).toBeInstanceOf(OpKECCAK256);
+  });
+  it('equals another keccak256 and no other operation', () => {
+    expect(new OpKECCAK256().equals(new OpKECCAK256())).toBe(true);
+    expect(new OpKECCAK256().equals(new OpSHA256())).toBe(false);
+  });
+  it('accepts a 4096-byte message and rejects a 4097-byte one', () => {
+    expect(new OpKECCAK256().call(new Uint8Array(4096)).length).toBe(32);
+    expect(() => new OpKECCAK256().call(new Uint8Array(4097))).toThrow(MessageTooLongError);
+  });
+});
+
 const de = (b: number[]) => new StreamDeserializationContext(new Uint8Array(b));
 
-describe('Op.deserialize', () => {
+describe('reading an operation', () => {
   it('tag unario conocido → instancia correcta', () => {
-    expect(Op.deserialize(de([0xf2]))).toBeInstanceOf(OpReverse);
+    expect(readFirstOp(de([0xf2]))).toBeInstanceOf(OpReverse);
   });
   it('tag binario conocido → lee el arg', () => {
-    const op = Op.deserialize(de([0xf0, 0x02, 0xde, 0xad]));
+    const op = readFirstOp(de([0xf0, 0x02, 0xde, 0xad]));
     expect(op).toBeInstanceOf(OpAppend);
     expect(Array.from((op as OpAppend).arg)).toEqual([0xde, 0xad]);
   });
   it('tag cripto conocido', () => {
-    expect(Op.deserialize(de([0x08]))).toBeInstanceOf(OpSHA256);
+    expect(readFirstOp(de([0x08]))).toBeInstanceOf(OpSHA256);
   });
   it('tag desconocido → UnknownOperationError', () => {
-    expect(() => Op.deserialize(de([0x99]))).toThrow(UnknownOperationError);
+    expect(() => readFirstOp(de([0x99]))).toThrow(UnknownOperationError);
   });
   it('binario con arg de longitud 0 → error', () => {
-    expect(() => Op.deserialize(de([0xf0, 0x00]))).toThrow(OversizedDataError);
+    expect(() => readFirstOp(de([0xf0, 0x00]))).toThrow(UndersizedDataError);
   });
   it('binario con arg que excede 4096 → error', () => {
     // varuint 4097 = [0x81, 0x20]
-    expect(() => Op.deserialize(de([0xf0, 0x81, 0x20]))).toThrow(OversizedDataError);
+    expect(() => readFirstOp(de([0xf0, 0x81, 0x20]))).toThrow(OversizedDataError);
   });
   it('stream truncado → error', () => {
-    expect(() => Op.deserialize(de([]))).toThrow(TruncatedStreamError);
+    expect(() => readFirstOp(de([]))).toThrow(TruncatedStreamError);
   });
   it('roundtrip serialize→deserialize (append)', () => {
     const original = new OpAppend(new Uint8Array([1, 2, 3]));
     const c = new StreamSerializationContext();
-    original.serialize(c);
-    const back = Op.deserialize(new StreamDeserializationContext(c.getOutput()));
+    writeOp(c, original);
+    const back = readFirstOp(new StreamDeserializationContext(c.getOutput()));
     expect(original.equals(back)).toBe(true);
   });
 });
 
 it('buildTagTable rechaza tags duplicados', () => {
   const f = () => new OpReverse();
-  expect(() => buildTagTable([[0x01, f], [0x01, f]])).toThrow(/duplicate/);
+  expect(() =>
+    buildTagTable([
+      [0x01, f],
+      [0x01, f],
+    ]),
+  ).toThrow(/duplicate/);
 });
 
-describe('Op.deserializeFromTag', () => {
+describe('reading an operation whose tag is already taken', () => {
   it('dispatches with an already-read tag (binary)', () => {
     // 0xf0 = append; el ctx solo contiene el varbytes del arg: [0x02, 0xde, 0xad]
     const ctx = new StreamDeserializationContext(new Uint8Array([0x02, 0xde, 0xad]));
-    const op = Op.deserializeFromTag(ctx, 0xf0);
+    const op = readOp(ctx, 0xf0);
     expect(op).toBeInstanceOf(OpAppend);
     expect(Array.from((op as OpAppend).arg)).toEqual([0xde, 0xad]);
   });
 
   it('tag desconocido lanza UnknownOperationError', () => {
     const ctx = new StreamDeserializationContext(new Uint8Array(0));
-    expect(() => Op.deserializeFromTag(ctx, 0x99)).toThrow(UnknownOperationError);
+    expect(() => readOp(ctx, 0x99)).toThrow(UnknownOperationError);
   });
 });
 
 describe('CryptOp.hashFile', () => {
   it('hashes content larger than MAX_MSG_LENGTH (call does reject it)', () => {
-    const big = new Uint8Array(Op.MAX_MSG_LENGTH + 1000).fill(0x41);
+    const big = new Uint8Array(MAX_MSG_LENGTH + 1000).fill(0x41);
     expect(() => new OpSHA256().call(big)).toThrow(MessageTooLongError);
-    expect(new OpSHA256().hashFile(big).length).toBe(32);
+    expect(hashFile(new OpSHA256(), big).length).toBe(32);
   });
 
   it('hashFile matches call for small messages', () => {
     const m = new Uint8Array([1, 2, 3]);
-    expect(bytesToHex(new OpSHA256().hashFile(m))).toEqual(bytesToHex(new OpSHA256().call(m)));
+    expect(bytesToHex(hashFile(new OpSHA256(), m))).toEqual(bytesToHex(new OpSHA256().call(m)));
   });
 
   it('rechaza entrada que no es Uint8Array', () => {
     // @ts-expect-error deliberately invalid input
-    expect(() => new OpSHA256().hashFile([1, 2, 3])).toThrow(TypeError);
+    expect(() => hashFile(new OpSHA256(), [1, 2, 3])).toThrow(TypeError);
+  });
+});
+
+// ─── B3: an operation is a value; nothing outside can change it ────────────────
+
+describe('an operation cannot be changed after it is built', () => {
+  const binaries = [OpAppend, OpPrepend] as const;
+  const inputs: Array<[string, () => { input: Uint8Array; poke: () => void }]> = [
+    [
+      'a Uint8Array',
+      () => {
+        const b = new Uint8Array([0xaa]);
+        return {
+          input: b,
+          poke: () => {
+            b[0] = 0xbb;
+          },
+        };
+      },
+    ],
+    [
+      'a Node Buffer',
+      () => {
+        const b = Buffer.from([0xaa]);
+        return {
+          input: b,
+          poke: () => {
+            b[0] = 0xbb;
+          },
+        };
+      },
+    ],
+    [
+      'a view into a larger buffer',
+      () => {
+        const big = new Uint8Array([0, 0xaa, 0]);
+        return {
+          input: big.subarray(1, 2),
+          poke: () => {
+            big[1] = 0xbb;
+          },
+        };
+      },
+    ],
+  ];
+
+  for (const ctor of binaries) {
+    for (const [name, make] of inputs) {
+      it(`${ctor.name} does not follow later writes to ${name} it was built from`, () => {
+        const { input, poke } = make();
+        const op = new ctor(input);
+        poke();
+        expect(out(op)).toEqual([ctor.TAG, 1, 0xaa]);
+      });
+    }
+
+    it(`${ctor.name}: writing into the argument it hands out leaves it alone`, () => {
+      const op = new ctor(new Uint8Array([0xaa]));
+      op.arg[0] = 0xbb;
+      expect(Array.from(op.arg)).toEqual([0xaa]);
+      expect(out(op)).toEqual([ctor.TAG, 1, 0xaa]);
+    });
+
+    it(`${ctor.name}: the argument cannot be replaced`, () => {
+      const op = new ctor(new Uint8Array([0xaa]));
+      expect(() => {
+        (op as { arg: Uint8Array }).arg = new Uint8Array([0xbb]);
+      }).toThrow(TypeError);
+    });
+  }
+
+  const builtIn: Array<[string, () => Op]> = [
+    ['append', () => new OpAppend(new Uint8Array([1]))],
+    ['prepend', () => new OpPrepend(new Uint8Array([1]))],
+    ['reverse', () => new OpReverse()],
+    ['hexlify', () => new OpHexlify()],
+    ['sha1', () => new OpSHA1()],
+    ['ripemd160', () => new OpRIPEMD160()],
+    ['sha256', () => new OpSHA256()],
+    ['keccak256', () => new OpKECCAK256()],
+  ];
+  for (const [name, make] of builtIn) {
+    it(`${name}: tag and name cannot be reassigned`, () => {
+      const op = make() as unknown as { tag: number; tagName: string; digestLength?: number; extra?: number };
+      const tag = op.tag;
+      expect(() => {
+        op.tag = 0x02;
+      }).toThrow(TypeError);
+      expect(() => {
+        op.tagName = 'other';
+      }).toThrow(TypeError);
+      expect(() => {
+        op.digestLength = 1;
+      }).toThrow(TypeError);
+      expect(() => {
+        op.extra = 1;
+      }).toThrow(TypeError);
+      expect(op.tag).toBe(tag);
+    });
+  }
+});
+
+describe('an empty message', () => {
+  it.each([
+    ['append', () => new OpAppend(new Uint8Array([1])), '01'],
+    ['prepend', () => new OpPrepend(new Uint8Array([1])), '01'],
+    ['sha1', () => new OpSHA1(), 'da39a3ee5e6b4b0d3255bfef95601890afd80709'],
+    ['ripemd160', () => new OpRIPEMD160(), '9c1185a5c5e9fc54612808977ee8f548b2258d31'],
+    ['sha256', () => new OpSHA256(), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'],
+    ['keccak256', () => new OpKECCAK256(), 'c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470'],
+  ] as const)('%s takes it, as python-opentimestamps does', (_name, make, expected) => {
+    expect(bytesToHex(make().call(new Uint8Array(0)))).toBe(expected);
+  });
+});
+
+describe('the tag of an operation is the one the format defines (R3)', () => {
+  const tags = [
+    ['OpAppend', OpAppend, 0xf0],
+    ['OpPrepend', OpPrepend, 0xf1],
+    ['OpReverse', OpReverse, 0xf2],
+    ['OpHexlify', OpHexlify, 0xf3],
+    ['OpSHA1', OpSHA1, 0x02],
+    ['OpRIPEMD160', OpRIPEMD160, 0x03],
+    ['OpSHA256', OpSHA256, 0x08],
+    ['OpKECCAK256', OpKECCAK256, 0x67],
+  ] as const;
+
+  it.each(tags)('%s.TAG cannot be written or redefined, and keeps its value', (_name, ctor, tag) => {
+    expect(Object.getOwnPropertyDescriptor(ctor, 'TAG')).toEqual({
+      value: tag,
+      writable: false,
+      enumerable: true,
+      configurable: false,
+    });
+    expect(() => {
+      (ctor as { TAG: number }).TAG = 0x99;
+    }).toThrow(TypeError);
+    expect(ctor.TAG).toBe(tag);
   });
 });
