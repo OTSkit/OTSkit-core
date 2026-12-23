@@ -112,19 +112,21 @@ try {
   );
   refusesAnotherDocument('a long document');
 
-  // A proof that names a block which does not confirm it, and then one that does: the example
-  // must say so about the first and still reach the second.
+  // A proof that names a block which does not confirm it, one that does and, last in the tree, a
+  // lower one with no header: the example must report the three, the lowest first.
   const { makeBitcoin, OpAppend } = await import(join(installed, 'dist', 'index.js'));
   const real = DetachedTimestampFile.deserialize(readFileSync(join(root, PROOF)));
   const wrong = real.timestamp.add(new OpAppend(new Uint8Array([1]))).add(new OpSHA256());
   wrong.addAttestation(makeBitcoin(358391));
+  real.timestamp.add(new OpAppend(new Uint8Array([2]))).addAttestation(makeBitcoin(358390));
   writeFileSync(join(dir, 'hello-world.txt.ots'), real.serializeToBytes());
   writeFileSync(join(dir, 'hello-world.txt'), 'Hello World!\n');
   for (const example of readers) {
     const { status, stdout, stderr } = run(example);
     assert.equal(status, 0, `${example.name} goes on after an attestation that does not verify: ${stderr}`);
     const lines = stdout.trimEnd().split('\n');
-    assert.equal(lines.length, 2, `${example.name} reports both attestations: ${stdout}`);
+    assert.equal(lines.length, 3, `${example.name} reports every attestation: ${stdout}`);
+    assert.equal(lines[0], 'Bitcoin block 358390 was not checked: its header is missing');
     // The time of a block is what its miner declared, good to the day and not to the second.
     const attested = lines.filter((line) =>
       /^Bitcoin block 358391 attests existence as of \d{4}-\d{2}-\d{2} UTC$/.test(line),

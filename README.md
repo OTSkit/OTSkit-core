@@ -116,18 +116,25 @@ const headers = new Map([
 ]);
 
 // 3. An attestation must lead to the merkle root of the block it names. One that does is
-//    enough; one that does not says nothing about the others.
-for (const { msg, attestation } of proof.timestamp.allAttestations()) {
-  if (attestation.kind !== 'bitcoin') continue;
-  const header = headers.get(attestation.height);
-  if (header === undefined) continue;
+//    enough; one that does not says nothing about the others. The lowest block comes first:
+//    it gives the earliest date.
+const attested = proof.timestamp
+  .allAttestations()
+  .flatMap(({ msg, attestation }) => (attestation.kind === 'bitcoin' ? [{ msg, height: attestation.height }] : []))
+  .sort((a, b) => a.height - b.height);
+for (const { msg, height } of attested) {
+  const header = headers.get(height);
+  if (header === undefined) {
+    console.log(`Bitcoin block ${height} was not checked: its header is missing`);
+    continue;
+  }
   try {
     const time = verifyAgainstBlockheader(msg, header);
     const day = new Date(time * 1000).toISOString().slice(0, 10);
-    console.log(`Bitcoin block ${attestation.height} attests existence as of ${day} UTC`);
+    console.log(`Bitcoin block ${height} attests existence as of ${day} UTC`);
   } catch (error) {
     if (!(error instanceof VerificationError)) throw error;
-    console.log(`Bitcoin block ${attestation.height} does not confirm this proof`);
+    console.log(`Bitcoin block ${height} does not confirm this proof`);
   }
 }
 ```
@@ -138,7 +145,8 @@ Bitcoin block 358391 attests existence as of 2015-05-28 UTC
 
 Only a line that says "attests existence" is a verification. If none is printed, this example verified
 nothing: the proof may still be pending, be attested only on another chain, or name a block
-whose header you did not supply.
+whose header you did not supply. When several lines say it, the first gives the
+earliest date; a block that "was not checked" above it might give an earlier one.
 The time of a block is the one its miner declared. Bitcoin only requires it to be later than
 the median of the eleven blocks before it and at most two hours ahead of the clock of the node
 that receives it, so it dates a proof to the day, not to the second. That is why the example
