@@ -1,8 +1,20 @@
 {
   "branches": ["main"],
   "plugins": [
-    "@semantic-release/commit-analyzer",
-    "@semantic-release/release-notes-generator",
+    ["@semantic-release/commit-analyzer", {
+      "parserOpts": {
+        "headerPattern": "^(\\w*)(?:\\((.*)\\))?!?: (.*)$",
+        "breakingHeaderPattern": "^(\\w*)(?:\\((.*)\\))?!: (.*)$",
+        "commentChar": "Co-Authored-By:"
+      }
+    }],
+    ["@semantic-release/release-notes-generator", {
+      "parserOpts": {
+        "headerPattern": "^(\\w*)(?:\\((.*)\\))?!?: (.*)$",
+        "breakingHeaderPattern": "^(\\w*)(?:\\((.*)\\))?!: (.*)$",
+        "commentChar": "Co-Authored-By:"
+      }
+    }],
     ["@semantic-release/changelog", {
       "changelogFile": "CHANGELOG.md"
     }],
