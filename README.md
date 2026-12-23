@@ -22,6 +22,8 @@ The next generation of [`@alexalves87/opentimestamps`](https://www.npmjs.com/pac
 
 > This is an independent implementation of the OpenTimestamps protocol. It is not affiliated with, endorsed by, or maintained by the OpenTimestamps project.
 
+Paid help with integration is available: [alex@alexalves87.dev](mailto:alex@alexalves87.dev?subject=OTSkit%20integration).
+
 ## What it does, and what it leaves to you
 
 [OpenTimestamps](https://opentimestamps.org) proves that a file existed before a point in
