@@ -22,8 +22,6 @@ The next generation of [`@alexalves87/opentimestamps`](https://www.npmjs.com/pac
 
 > This is an independent implementation of the OpenTimestamps protocol. It is not affiliated with, endorsed by, or maintained by the OpenTimestamps project.
 
-Paid help with integration is available: [alex@alexalves87.dev](mailto:alex@alexalves87.dev?subject=OTSkit%20integration).
-
 ## What it does, and what it leaves to you
 
 [OpenTimestamps](https://opentimestamps.org) proves that a file existed before a point in
@@ -421,6 +419,10 @@ Report bugs and ask questions in the [issue tracker](https://github.com/OTSkit/O
 ## Security
 
 To report a vulnerability, follow the [security policy](https://github.com/OTSkit/OTSkit-core/blob/main/SECURITY.md). Do not open a public issue.
+
+## Support
+
+For bug reports and questions, open a [GitHub issue](https://github.com/OTSkit/OTSkit-core/issues). For commercial support or integration consulting, contact [alex@alexalves87.dev](mailto:alex@alexalves87.dev?subject=OTSkit%20integration).
 
 ## License
 
