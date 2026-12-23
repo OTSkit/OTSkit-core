@@ -65,7 +65,7 @@ describe('README', () => {
     for (const doc of [readme, read('MIGRATION.md')]) {
       const targets = [...doc.matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)].map((match) => match[1]!);
       const local = targets
-        .filter((target) => !/^https?:/.test(target))
+        .filter((target) => !/^(https?|mailto):/.test(target))
         .concat(targets.filter((target) => target.startsWith(REPO)).map((target) => target.slice(REPO.length)));
       expect(local.filter((path) => !existsSync(new URL(path, root)))).toEqual([]);
     }
