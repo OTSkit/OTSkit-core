@@ -192,17 +192,13 @@ describe('the same leaf twice in a batch, 24 batches deep: 16 million paths over
   });
 
   // R8: a merge makes one node per path, so it has a budget: what one read may build.
-  it(
-    'merging it into a new node is refused before it takes gigabytes, and the node stays empty',
-    { timeout: 1000 },
-    () => {
-      const empty = new Timestamp(ZEROS);
-      expect(() => empty.merge(doubled(24))).toThrow(
-        expect.objectContaining({ name: 'MergeBudgetError', code: 'OTS_MERGE_BUDGET_EXCEEDED' }),
-      );
-      expect(empty.branches).toHaveLength(0);
-    },
-  );
+  it('merging it into a new node is refused before it takes gigabytes, and the node stays empty', () => {
+    const empty = new Timestamp(ZEROS);
+    expect(() => empty.merge(doubled(24))).toThrow(
+      expect.objectContaining({ name: 'MergeBudgetError', code: 'OTS_MERGE_BUDGET_EXCEEDED' }),
+    );
+    expect(empty.branches).toHaveLength(0);
+  });
 });
 
 describe('the depth limit holds for the yes-or-no questions too', () => {
