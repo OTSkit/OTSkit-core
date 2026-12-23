@@ -6,6 +6,27 @@ differently. What changes most is how you load the package and what it exports. 
 exported values to 20. This guide is ordered by what you have to do. The code blocks are
 compiled against the package on every change.
 
+## What does not fail by itself
+
+Most of what changed stops a TypeScript build or throws on the first call. These keep
+running and give another result:
+
+- `verifyAgainstBlockheader` with a digest or a merkle root that you reversed: a valid proof
+  is reported as not verifying (section 4).
+- `hasBitcoinAttestation()` in place of `isTimestampComplete()` does not count Litecoin, and
+  nothing compares the height of a raw header for you (section 4).
+- Writing into `timestamp.msg`, `fileDigest()` or `op.arg` no longer changes the tree, and
+  `addAttestation` keeps one copy of an attestation the node already has (section 2).
+- `Buffer.from(hex, 'hex')` in place of `hexToBytes` stops at the first invalid character
+  (section 7).
+- A file read and written back can have other bytes for the same proof (section 8).
+
+In JavaScript without type checking, a removed method is only found when its line runs, and
+a removed name taken from `require('@otskit/core')` is `undefined` until it is called. Check
+the code once with `npx tsc --noEmit --allowJs --checkJs --types node` and your files, with
+`typescript` and `@types/node` installed: it reports both. Do not let CI pass when the test
+step fails.
+
 ## 1. Loading the package
 
 | 0.2 | 1.0 |
