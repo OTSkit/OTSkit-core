@@ -243,6 +243,14 @@ describe('a file hashed with SHA-1 or RIPEMD-160 is only built with the explicit
       expect(build(makeOp(), yes).fileHashOp.tagName).toBe(name);
     });
 
+    it('fromHash refuses it before it looks at the digest', () => {
+      for (const digest of ['abc', new Uint8Array(4097)]) {
+        const error = thrown(() => DetachedTimestampFile.fromHash(makeOp(), bad(digest)));
+        expect(error).toBeInstanceOf(WeakHashError);
+        expect(error?.code).toBe('OTS_WEAK_HASH');
+      }
+    });
+
     it('fromBytes never builds it', () => {
       expect(thrown(() => DetachedTimestampFile.fromBytes(makeOp(), D20))).toBeInstanceOf(WeakHashError);
     });
@@ -259,6 +267,17 @@ describe('a file hashed with SHA-1 or RIPEMD-160 is only built with the explicit
 
   it('SHA-256 needs no option', () => {
     expect(DetachedTimestampFile.fromHash(new OpSHA256(), D32).fileHashOp.tagName).toBe('sha256');
+  });
+
+  it('fromHash refuses what is not a file hash before it looks at the digest', () => {
+    // Both refusals carry the same code: only the message tells which argument was looked at first.
+    for (const digest of ['abc', new Uint8Array(4097)]) {
+      for (const op of [new OpReverse(), null]) {
+        const error = thrown(() => DetachedTimestampFile.fromHash(bad(op), bad(digest))) as Error & { code?: string };
+        expect(error.code).toBe('OTS_INVALID_ARGUMENT');
+        expect(error.message).toContain('fileHashOp');
+      }
+    }
   });
 });
 

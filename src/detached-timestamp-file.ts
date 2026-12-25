@@ -128,6 +128,8 @@ export class DetachedTimestampFile {
    * Requires an explicit `{ allowWeakHashForLegacyInterop: true }` for SHA-1 or RIPEMD-160.
    */
   static fromHash(fileHashOp: FileHashOp, fileDigest: Uint8Array, options?: WeakHashOptions): DetachedTimestampFile {
+    // Checked before the digest, as in fromBytes: a refused op is what the caller hears about.
+    checkFileHashOp(fileHashOp, options);
     return new DetachedTimestampFile(fileHashOp, new Timestamp(fileDigest), options);
   }
 
