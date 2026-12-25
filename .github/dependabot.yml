@@ -4,6 +4,13 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Major versions of the development tools are updated by hand. Security updates still come.
+    allow:
+      - dependency-type: "production"
+      - dependency-type: "development"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     groups:
       # These packages pin each other to the exact same version.
       vitest:
