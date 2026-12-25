@@ -11,12 +11,14 @@ updates:
         update-types:
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+    # One pull request a week with every minor and patch update.
     groups:
-      # These packages pin each other to the exact same version.
-      vitest:
+      minor-and-patch:
         patterns:
-          - "vitest"
-          - "@vitest/*"
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
