@@ -376,6 +376,11 @@ export class Timestamp {
   #merge(other: Timestamp, depth: number, changes: Changes): void {
     checkDepth(depth);
     changes.charge(NODE_COST);
+    // Nothing to add, but the walk still counts: depth and budget hold as in any other merge.
+    if (this === other) {
+      for (const { stamp } of this.#ops.values()) stamp.#merge(stamp, depth + 1, changes);
+      return;
+    }
     if (!bytesEqual(this.#msg, other.#msg)) {
       throw new MergeError('cannot merge timestamps for different messages');
     }

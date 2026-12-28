@@ -201,6 +201,86 @@ describe('the same leaf twice in a batch, 24 batches deep: 16 million paths over
   });
 });
 
+// Nothing to add, yet the same limits: depth and budget are counted per path, as in any merge.
+describe('a node merged with itself, alone or below two trees that share it', () => {
+  /** Two roots for one message that share the node below their SHA256 branch. */
+  const sharing = (): { a: Timestamp; b: Timestamp; shared: Timestamp } => {
+    const a = new Timestamp(ZEROS);
+    const b = new Timestamp(ZEROS);
+    const shared = a.add(new OpSHA256());
+    linkBranch(b, new OpSHA256(), shared);
+    return { a, b, shared };
+  };
+
+  /** `makeMerkleTree([top, top])` repeated above `from`, with a Bitcoin attestation at the top. */
+  const double = (from: Timestamp, rounds: number): void => {
+    let top = from;
+    for (let i = 0; i < rounds; i++) top = makeMerkleTree([top, top]);
+    top.addAttestation(makeBitcoin(5));
+  };
+
+  it('a tree merged with itself keeps its bytes and its nodes', () => {
+    const leaf = new Timestamp(ZEROS);
+    double(leaf, 6);
+    leaf.addAttestation(makeBitcoin(7));
+    const before = write(leaf);
+    const nodes = leaf.branches.map(({ stamp }) => stamp);
+    leaf.merge(leaf);
+    expect(write(leaf)).toEqual(before);
+    expect(leaf.branches.map(({ stamp }) => stamp)).toEqual(nodes);
+    expect(leaf.branches.every(({ stamp }, i) => stamp === nodes[i])).toBe(true);
+    expect(leaf.attestations).toHaveLength(1);
+  });
+
+  it('a chain of 255 merges with itself, and a chain of 256 does not', () => {
+    const fits = chain(255);
+    const before = write(fits);
+    fits.merge(fits);
+    expect(write(fits)).toEqual(before);
+    const tooDeep = chain(256);
+    expect(() => tooDeep.merge(tooDeep)).toThrow(expect.objectContaining({ code: 'OTS_TREE_TOO_DEEP' }));
+  });
+
+  it('it spends the budget once per path: 15 rounds fit and 16 do not', () => {
+    const fits = new Timestamp(ZEROS);
+    double(fits, 15);
+    fits.merge(fits);
+    const tooMany = new Timestamp(ZEROS);
+    double(tooMany, 16);
+    expect(() => tooMany.merge(tooMany)).toThrow(expect.objectContaining({ code: 'OTS_MERGE_BUDGET_EXCEEDED' }));
+  });
+
+  it('two trees that share a node are merged without changing it', () => {
+    const { a, b, shared } = sharing();
+    double(shared, 6);
+    b.addAttestation(makeBitcoin(7));
+    const before = write(shared);
+    a.merge(b);
+    expect(write(shared)).toEqual(before);
+    expect(a.branches[0]!.stamp).toBe(shared);
+    expect(a.attestations).toHaveLength(1);
+  });
+
+  it('a shared node that costs too much refuses the merge, and what was already taken is given back', () => {
+    const { a, b, shared } = sharing();
+    double(shared, 16);
+    b.addAttestation(makeBitcoin(7));
+    expect(() => a.merge(b)).toThrow(expect.objectContaining({ code: 'OTS_MERGE_BUDGET_EXCEEDED' }));
+    expect(a.attestations).toHaveLength(0);
+    expect(a.branches).toHaveLength(1);
+  });
+
+  // The shared branch comes first: skipping it would report the budget of the branch after it.
+  it('a shared node that is too deep is refused for its depth, before a later branch runs out of budget', () => {
+    const { a, b, shared } = sharing();
+    let tip = shared;
+    for (let i = 0; i < 300; i++) tip = tip.add(new OpSHA256());
+    double(b.add(new OpAppend(new Uint8Array([1]))), 24);
+    expect(() => a.merge(b)).toThrow(expect.objectContaining({ code: 'OTS_TREE_TOO_DEEP' }));
+    expect(a.branches).toHaveLength(1);
+  });
+});
+
 describe('the depth limit holds for the yes-or-no questions too', () => {
   it('a Bitcoin attestation at the root does not hide a branch of 256 operations', () => {
     const root = chain(256);
