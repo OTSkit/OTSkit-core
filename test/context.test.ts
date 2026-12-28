@@ -22,7 +22,7 @@ describe('readVaruint (LEB128)', () => {
     [127, [0x7f]],
     [128, [0x80, 0x01]],
     [16383, [0xff, 0x7f]],
-  ])('decodifica %i', (value, bytes) => {
+  ])('decodes %i', (value, bytes) => {
     expect(de(new Uint8Array(bytes)).readVaruint()).toBe(value);
   });
 
@@ -36,23 +36,23 @@ describe('readVaruint (LEB128)', () => {
     );
   });
 
-  it('lanza VaruintOverflowError si excede MAX_SAFE_INTEGER', () => {
+  it('throws VaruintOverflowError above MAX_SAFE_INTEGER', () => {
     // 9 bytes of 0xff force a value above the safe-integer limit
     const bytes = new Uint8Array([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f]);
     expect(() => de(bytes).readVaruint()).toThrow(VaruintOverflowError);
   });
 
-  it('lanza TruncatedStreamError si el varuint no termina', () => {
+  it('throws TruncatedStreamError when the varuint does not end', () => {
     expect(() => de(new Uint8Array([0x80])).readVaruint()).toThrow(TruncatedStreamError);
   });
 
-  it('roundtrip exacto de MAX_SAFE_INTEGER', () => {
+  it('exact roundtrip of MAX_SAFE_INTEGER', () => {
     const s = ser();
     s.writeVaruint(Number.MAX_SAFE_INTEGER);
     expect(de(s.getOutput()).readVaruint()).toBe(Number.MAX_SAFE_INTEGER);
   });
 
-  it('writeVaruint rechaza MAX_SAFE_INTEGER + 1', () => {
+  it('writeVaruint rejects MAX_SAFE_INTEGER + 1', () => {
     expect(() => ser().writeVaruint(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
   });
 });
@@ -62,19 +62,19 @@ describe('read / readVarbytes', () => {
     expect(() => de(new Uint8Array([0x01])).read(2)).toThrow(TruncatedStreamError);
   });
 
-  it('readVarbytes respeta maxLen', () => {
+  it('readVarbytes honours maxLen', () => {
     const s = ser();
     s.writeVarbytes(new Uint8Array([1, 2, 3]));
     expect(de(s.getOutput()).readVarbytes(8)).toEqual(new Uint8Array([1, 2, 3]));
   });
 
-  it('readVarbytes excediendo maxLen lanza OversizedDataError', () => {
+  it('readVarbytes over maxLen throws OversizedDataError', () => {
     const s = ser();
-    s.writeVaruint(100); // declara 100 bytes
+    s.writeVaruint(100); // declares 100 bytes
     expect(() => de(s.getOutput()).readVarbytes(10)).toThrow(OversizedDataError);
   });
 
-  it('readVarbytes(maxLen=0): longitud 0 OK, longitud 1 lanza OversizedDataError', () => {
+  it('readVarbytes(maxLen=0): length 0 is fine, length 1 throws OversizedDataError', () => {
     const s0 = ser();
     s0.writeVarbytes(new Uint8Array(0));
     expect(de(s0.getOutput()).readVarbytes(0)).toEqual(new Uint8Array(0));
@@ -85,26 +85,26 @@ describe('read / readVarbytes', () => {
 });
 
 describe('assertMagic / assertEof', () => {
-  it('magic correcto no lanza', () => {
+  it('the right magic does not throw', () => {
     const magic = new Uint8Array([0x4f, 0x54, 0x53]);
     expect(() => de(magic).assertMagic(magic)).not.toThrow();
   });
 
-  it('magic incorrecto lanza BadMagicError', () => {
+  it('the wrong magic throws BadMagicError', () => {
     expect(() => de(new Uint8Array([1, 2, 3])).assertMagic(new Uint8Array([9, 9, 9]))).toThrow(BadMagicError);
   });
 
-  it('magic truncado lanza TruncatedStreamError', () => {
+  it('a truncated magic throws TruncatedStreamError', () => {
     expect(() => de(new Uint8Array([1])).assertMagic(new Uint8Array([1, 2, 3]))).toThrow(TruncatedStreamError);
   });
 
-  it('assertEof lanza TrailingGarbageError si quedan bytes', () => {
+  it('assertEof throws TrailingGarbageError when bytes are left', () => {
     const ctx = de(new Uint8Array([1, 2]));
     ctx.read(1);
     expect(() => ctx.assertEof()).toThrow(TrailingGarbageError);
   });
 
-  it('assertEof no lanza al final exacto', () => {
+  it('assertEof does not throw at the exact end', () => {
     const ctx = de(new Uint8Array([1]));
     ctx.read(1);
     expect(() => ctx.assertEof()).not.toThrow();
@@ -112,7 +112,7 @@ describe('assertMagic / assertEof', () => {
 });
 
 describe('byte serialization', () => {
-  it('rechaza entrada que no es Uint8Array', () => {
+  it('rejects input that is not a Uint8Array', () => {
     // @ts-expect-error deliberately invalid input
     expect(() => new StreamDeserializationContext([1, 2, 3])).toThrow(/Uint8Array/);
   });
@@ -129,14 +129,14 @@ describe('byte serialization', () => {
 });
 
 describe('StreamSerializationContext extras', () => {
-  it('getter length refleja los bytes escritos', () => {
+  it('the length getter gives the bytes written', () => {
     const s = ser();
     expect(s.length).toBe(0);
     s.writeByte(0x01);
     expect(s.length).toBe(1);
   });
 
-  it('writeByte lanza RangeError con valor fuera de 0..255', () => {
+  it('writeByte throws RangeError for a value outside 0..255', () => {
     expect(() => ser().writeByte(-1)).toThrow(RangeError);
     expect(() => ser().writeByte(256)).toThrow(RangeError);
   });
@@ -155,19 +155,19 @@ describe('a padded varuint', () => {
     [127, [0xff, 0x00]],
     [128, [0x80, 0x81, 0x00]],
     [1, [0x81, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00]],
-  ])('a padded encoding of %i is read with its value (A6)', (value, bytes) => {
+  ])('a padded encoding of %i is read with its value', (value, bytes) => {
     const reader = de(new Uint8Array(bytes));
     expect(reader.readVaruint()).toBe(value);
     expect(reader.counter).toBe(bytes.length);
   });
 
-  it('a truncated or overflowing varuint is reported as such (A6)', () => {
+  it('a truncated or overflowing varuint is reported as such', () => {
     expect(() => de(new Uint8Array([0x80])).readVaruint()).toThrow(TruncatedStreamError);
     const tenBytes = new Uint8Array([0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00]);
     expect(() => de(tenBytes).readVaruint()).toThrow(VaruintOverflowError);
   });
 
-  it('any padding keeps the value (property, A6)', () => {
+  it('any padding keeps the value (property)', () => {
     fc.assert(
       fc.property(fc.integer({ min: 0, max: 2 ** 32 }), fc.integer({ min: 1, max: 4 }), (n, padding) => {
         const s = ser();
@@ -183,14 +183,14 @@ describe('a padded varuint', () => {
   });
 });
 
-describe('read con length negativo', () => {
-  it('lanza RangeError si length < 0', () => {
+describe('read with a negative length', () => {
+  it('throws RangeError when length < 0', () => {
     expect(() => de(new Uint8Array([1])).read(-1)).toThrow(RangeError);
   });
 });
 
 describe('coverage edge cases', () => {
-  it('counter refleja los bytes consumidos', () => {
+  it('counter gives the bytes consumed', () => {
     const ctx = de(new Uint8Array([1, 2, 3]));
     expect(ctx.counter).toBe(0);
     ctx.read(2);
@@ -205,7 +205,7 @@ describe('coverage edge cases', () => {
 
   it('a length below the minimum is too short, not too long', () => {
     const s = ser();
-    s.writeVarbytes(new Uint8Array([1, 2])); // longitud declarada = 2
+    s.writeVarbytes(new Uint8Array([1, 2])); // declared length = 2
     const read = () => de(s.getOutput()).readVarbytes(10, 5);
     expect(read).toThrow(UndersizedDataError);
     expect(read).not.toThrow(OversizedDataError);
@@ -252,7 +252,7 @@ function expectRefused(call: (ctx: StreamDeserializationContext) => unknown, typ
   }
 }
 
-describe('a reader only moves by whole bytes (B6)', () => {
+describe('a reader only moves by whole bytes', () => {
   it.each(NOT_A_NUMBER)('read refuses %s as a length and stays where it was', (_name, value) => {
     expectRefused((ctx) => ctx.read(bad(value)), TypeError, 'OTS_INVALID_ARGUMENT');
   });
@@ -354,7 +354,7 @@ describe('a reader only moves by whole bytes (B6)', () => {
   });
 });
 
-describe('a writer takes whole blocks of bytes (R9)', () => {
+describe('a writer takes whole blocks of bytes', () => {
   const NOT_BYTES = [[17], 'ab', new Uint16Array([17]), new ArrayBuffer(1), Object.create(Uint8Array.prototype)];
 
   it.each(NOT_BYTES)('writeVarbytes refuses what is not bytes and writes no length prefix (%#)', (value) => {

@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { EmptyMerkleTreeError } from '../src/errors.js';
 
-describe('errores de merkle', () => {
-  it('EmptyMerkleTreeError es un Error con su nombre', () => {
+describe('merkle errors', () => {
+  it('EmptyMerkleTreeError is an Error with its own name', () => {
     const e = new EmptyMerkleTreeError('empty');
     expect(e).toBeInstanceOf(Error);
     expect(e).toBeInstanceOf(EmptyMerkleTreeError);

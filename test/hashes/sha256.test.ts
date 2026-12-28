@@ -15,7 +15,7 @@ describe('sha256', () => {
   it('"abc"', () => {
     expect(hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
-  it('mensaje de 448 bits (NIST)', () => {
+  it('a 448-bit message (NIST)', () => {
     expect(hex('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')).toBe(
       '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1',
     );
@@ -24,33 +24,33 @@ describe('sha256', () => {
     const msg = new Uint8Array(1_000_000).fill(0x61);
     expect(bytesToHex(sha256(msg))).toBe('cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0');
   });
-  it('siempre devuelve 32 bytes', () => {
+  it('always returns 32 bytes', () => {
     expect(sha256(new Uint8Array([1, 2, 3])).length).toBe(32);
   });
-  it.each([55, 56, 57, 63, 64, 65, 119, 120])('longitud frontera de bloque: %i bytes', (n) => {
+  it.each([55, 56, 57, 63, 64, 65, 119, 120])('block boundary length: %i bytes', (n) => {
     const msg = new Uint8Array(n).map((_, i) => (i * 7) & 0xff);
     expect(bytesToHex(sha256(msg))).toBe(createHash('sha256').update(msg).digest('hex'));
   });
-  it('coincide con node:crypto para entradas aleatorias (property)', () => {
+  it('agrees with node:crypto on random input (property)', () => {
     fc.assert(
       fc.property(fc.uint8Array({ maxLength: 260 }), (msg) => {
         expect(bytesToHex(sha256(msg))).toBe(createHash('sha256').update(msg).digest('hex'));
       }),
     );
   });
-  it('no muta la entrada y devuelve un array nuevo cada vez', () => {
+  it('does not change the input and returns a new array each time', () => {
     const msg = new Uint8Array([1, 2, 3]);
     const copy = msg.slice();
     expect(sha256(msg)).not.toBe(sha256(msg));
     expect(Array.from(msg)).toEqual(Array.from(copy));
   });
 
-  it('hashing a document does not make another copy of it (R9)', () => {
+  it('hashing a document does not make another copy of it', () => {
     const document = new Uint8Array(2 ** 20);
     expect(largestUint8ArrayMadeBy(() => sha256(document))).toBeLessThanOrEqual(128);
   });
 
-  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer (R9)', (length) => {
+  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer', (length) => {
     const msg = viewInsideBuffer(length);
     expect(bytesToHex(sha256(msg))).toBe(createHash('sha256').update(msg).digest('hex'));
   });

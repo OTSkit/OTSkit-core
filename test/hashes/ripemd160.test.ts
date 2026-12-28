@@ -31,37 +31,37 @@ describe('ripemd160', () => {
   it('"a" (vector oficial)', () => {
     expect(hex('a')).toBe('0bdc9d2d256b3ee9daae347be6f4dc835a467ffe');
   });
-  it('mensaje de 56 bytes (frontera de bloque)', () => {
+  it('a 56-byte message (block boundary)', () => {
     expect(hex('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')).toBe(
       '12a053384a9c0c88e405a06c27dcf49ada62eb2b',
     );
   });
-  it('62 caracteres', () => {
+  it('62 characters', () => {
     expect(hex('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789')).toBe(
       'b0e20b6e3116640286ed3a87a5713079b21f5189',
     );
   });
-  it('80 caracteres (multi-bloque)', () => {
+  it('80 characters (several blocks)', () => {
     expect(hex('12345678901234567890123456789012345678901234567890123456789012345678901234567890')).toBe(
       '9b752e45573d4b39f4dbd3323cab82bf63326bfb',
     );
   });
-  it('no muta la entrada y devuelve un array nuevo cada vez', () => {
+  it('does not change the input and returns a new array each time', () => {
     const msg = new Uint8Array([1, 2, 3]);
     const copy = msg.slice();
     expect(ripemd160(msg)).not.toBe(ripemd160(msg));
     expect(Array.from(msg)).toEqual(Array.from(copy));
   });
-  it('siempre devuelve 20 bytes', () => {
+  it('always returns 20 bytes', () => {
     expect(ripemd160(new Uint8Array([1, 2, 3])).length).toBe(20);
   });
 
-  it('hashing a document does not make another copy of it (R9)', () => {
+  it('hashing a document does not make another copy of it', () => {
     const document = new Uint8Array(2 ** 20);
     expect(largestUint8ArrayMadeBy(() => ripemd160(document))).toBeLessThanOrEqual(128);
   });
 
-  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer (R9)', (length) => {
+  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer', (length) => {
     const msg = viewInsideBuffer(length);
     expect(bytesToHex(ripemd160(msg))).toBe(createHash('ripemd160').update(msg).digest('hex'));
   });

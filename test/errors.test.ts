@@ -11,7 +11,7 @@ import {
 import * as errors from '../src/errors.js';
 
 describe('errors', () => {
-  it('todas heredan de DeserializationError y de Error', () => {
+  it('all of them extend DeserializationError and Error', () => {
     for (const Cls of [
       BadMagicError,
       TruncatedStreamError,
@@ -26,13 +26,13 @@ describe('errors', () => {
     }
   });
 
-  it('preserva name y message', () => {
+  it('keeps name and message', () => {
     const e = new BadMagicError('magic mismatch');
     expect(e.name).toBe('BadMagicError');
     expect(e.message).toBe('magic mismatch');
   });
 
-  it('es capturable por su tipo concreto', () => {
+  it('can be caught by its own class', () => {
     try {
       throw new TruncatedStreamError('eof');
     } catch (err) {

@@ -1,5 +1,5 @@
 // test/tree-shape.test.ts
-// B5: the shape of a tree built in memory — shared nodes, cycles, occupied branches and depth.
+// The shape of a tree built in memory — shared nodes, cycles, occupied branches and depth.
 import { describe, it, expect } from 'vitest';
 import { Timestamp, linkBranch, readTimestamp, writeTimestamp } from '../src/timestamp.js';
 import * as api from '../src/index.js';
@@ -153,7 +153,7 @@ describe('a node with very many attestations', () => {
   });
 });
 
-// R6: a node that many paths reach is looked at once by the yes-or-no questions.
+// A node that many paths reach is looked at once by the yes-or-no questions.
 describe('the same leaf twice in a batch, 24 batches deep: 16 million paths over 49 nodes', () => {
   /** `makeMerkleTree([top, top])` repeated: every round doubles the paths from the leaf. */
   const doubled = (rounds: number, height = 5): Timestamp => {
@@ -191,7 +191,7 @@ describe('the same leaf twice in a batch, 24 batches deep: 16 million paths over
     expect(one.equals(other)).toBe(false);
   });
 
-  // R8: a merge makes one node per path, so it has a budget: what one read may build.
+  // A merge makes one node per path, so it has a budget: what one read may build.
   it('merging it into a new node is refused before it takes gigabytes, and the node stays empty', () => {
     const empty = new Timestamp(ZEROS);
     expect(() => empty.merge(doubled(24))).toThrow(
@@ -228,7 +228,7 @@ describe('the depth limit holds for the yes-or-no questions too', () => {
   });
 });
 
-// R8: an operation that fails leaves every tree as it found it.
+// An operation that fails leaves every tree as it found it.
 describe('a merge that fails changes nothing', () => {
   /** A tree that cannot be merged whole: an attestation at the root, then 300 operations in a row. */
   const tooDeep = (): Timestamp => {

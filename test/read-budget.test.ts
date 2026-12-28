@@ -1,5 +1,5 @@
 // test/read-budget.test.ts
-// R7: what one read may cost is bounded, whatever the bytes say.
+// What one read may cost is bounded, whatever the bytes say.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Timestamp } from '../src/timestamp.js';

@@ -329,7 +329,7 @@ describe('a value of the wrong type is an error with a code, never a result', ()
 });
 
 // Another realm (an iframe, a jsdom or vm test sandbox) has its own Uint8Array constructor.
-describe('bytes of another realm are bytes (R3)', () => {
+describe('bytes of another realm are bytes', () => {
   const foreign = (bytes: Uint8Array): Uint8Array =>
     runInNewContext('new Uint8Array(bytes)', { bytes: [...bytes] }) as Uint8Array;
   const hex = (bytes: Uint8Array) => bytesToHex(new Uint8Array(bytes));
@@ -407,7 +407,7 @@ describe('bytes of another realm are bytes (R3)', () => {
   });
 });
 
-describe('only a real Uint8Array is bytes (R3)', () => {
+describe('only a real Uint8Array is bytes', () => {
   const NOT_BYTES: ReadonlyArray<readonly [string, unknown]> = [
     ['an ArrayBuffer', new ArrayBuffer(32)],
     ['a DataView', new DataView(new ArrayBuffer(32))],
