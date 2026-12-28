@@ -1,7 +1,7 @@
 // src/timestamp.ts
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext, NODE_COST, READ_BUDGET } from './context.js';
-import { type Op, type OpBinary, MAX_MSG_LENGTH, isBuiltInOp, readOp, writeOp } from './ops.js';
+import { type Op, MAX_MSG_LENGTH, compareOps, isBuiltInOp, readOp, writeOp } from './ops.js';
 import {
   type Attestation,
   deserializeAttestation,
@@ -10,7 +10,7 @@ import {
   copyAttestation,
   parseAttestation,
 } from './notary.js';
-import { bytesEqual, bytesToHex, compareBytes, isBytes } from './utils.js';
+import { bytesEqual, bytesToHex, isBytes } from './utils.js';
 import {
   TreeTooDeepError,
   TimestampTooDeepError,
@@ -130,15 +130,6 @@ function attestationKey(att: Attestation): string {
   const ctx = new StreamSerializationContext();
   writeAttestation(ctx, att);
   return bytesToHex(ctx.getOutput());
-}
-
-/**
- * Write order of sibling branches, the one python-opentimestamps uses: by tag,
- * then by raw argument bytes (a shorter argument that is a prefix goes first).
- * Two different operations of one node with the same tag are both append or both prepend.
- */
-function compareOps(a: Op, b: Op): number {
-  return a.tag - b.tag || compareBytes((a as OpBinary).arg, (b as OpBinary).arg);
 }
 
 /**

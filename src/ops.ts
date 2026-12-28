@@ -2,7 +2,7 @@
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext } from './context.js';
 import { MessageTooLongError, OpExecutionError, ResultTooLongError, UnknownOperationError } from './errors.js';
-import { bytesEqual, bytesToHex, textToBytes, isBytes } from './utils.js';
+import { bytesEqual, bytesToHex, compareBytes, textToBytes, isBytes } from './utils.js';
 import { sha1, sha256, ripemd160, keccak256 } from './hashes/index.js';
 
 const MAX_RESULT_LENGTH = 4096;
@@ -58,11 +58,27 @@ export abstract class OpBase {
   abstract equals(other: OpBase): boolean;
 }
 
+// What the package does with an argument, done where it is kept: none of these hands it out.
+let appendArg: (op: OpBinary, msg: Uint8Array) => Uint8Array<ArrayBuffer>;
+let prependArg: (op: OpBinary, msg: Uint8Array) => Uint8Array<ArrayBuffer>;
+let sameArgs: (a: OpBinary, b: OpBinary) => boolean;
+let orderArgs: (a: OpBinary, b: OpBinary) => number;
+let writeArg: (ctx: StreamSerializationContext, op: OpBinary) => void;
+
 /** Operations that take one argument (append/prepend). */
 export abstract class OpBinary extends OpBase {
   // The arg forms the op's key in the Timestamp tree, so nobody else may hold it.
   // `new Uint8Array(arg)` and not `arg.slice()`: on a Node Buffer, slice() is a view.
   readonly #arg: Uint8Array;
+
+  static {
+    appendArg = (op, msg) => concatBytes(msg, op.#arg);
+    prependArg = (op, msg) => concatBytes(op.#arg, msg);
+    sameArgs = (a, b) => bytesEqual(a.#arg, b.#arg);
+    orderArgs = (a, b) => compareBytes(a.#arg, b.#arg);
+    // The writer copies the bytes into its own buffer before it returns.
+    writeArg = (ctx, op) => ctx.writeVarbytes(op.#arg);
+  }
 
   constructor(arg: Uint8Array) {
     super();
@@ -98,11 +114,11 @@ export class OpAppend extends OpBinary {
 
   override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
-    return checkResult(concatBytes(msg, this.arg));
+    return checkResult(appendArg(this, msg));
   }
 
   override equals(other: OpBase): boolean {
-    return other instanceof OpAppend && bytesEqual(this.arg, other.arg);
+    return other instanceof OpAppend && sameArgs(this, other);
   }
 }
 
@@ -119,11 +135,11 @@ export class OpPrepend extends OpBinary {
 
   override call(msg: Uint8Array): Uint8Array<ArrayBuffer> {
     checkMsg(msg);
-    return checkResult(concatBytes(this.arg, msg));
+    return checkResult(prependArg(this, msg));
   }
 
   override equals(other: OpBase): boolean {
-    return other instanceof OpPrepend && bytesEqual(this.arg, other.arg);
+    return other instanceof OpPrepend && sameArgs(this, other);
   }
 }
 
@@ -367,6 +383,16 @@ export function readOp(ctx: StreamDeserializationContext, tag: number): Op {
 export function writeOp(ctx: StreamSerializationContext, op: Op): void {
   ctx.writeByte(op.tag);
   if (op instanceof OpBinary) {
-    ctx.writeVarbytes(op.arg);
+    writeArg(ctx, op);
   }
+}
+
+/**
+ * Write order of sibling branches, the one python-opentimestamps uses: by tag,
+ * then by raw argument bytes (a shorter argument that is a prefix goes first).
+ * Two different operations of one node with the same tag are both append or both prepend.
+ * @internal
+ */
+export function compareOps(a: Op, b: Op): number {
+  return a.tag - b.tag || orderArgs(a as OpBinary, b as OpBinary);
 }

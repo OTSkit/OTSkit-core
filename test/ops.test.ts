@@ -11,6 +11,7 @@ import {
   OpSHA256,
   CryptOp,
   buildTagTable,
+  compareOps,
   hashFile,
   readOp,
   writeOp,
@@ -28,6 +29,7 @@ import {
 } from '../src/errors.js';
 import { StreamSerializationContext, StreamDeserializationContext } from '../src/context.js';
 import { bytesToHex } from '../src/utils.js';
+import { Timestamp } from '../src/timestamp.js';
 
 const readFirstOp = (ctx: StreamDeserializationContext): Op => readOp(ctx, ctx.readByte());
 
@@ -360,6 +362,47 @@ describe('an operation cannot be changed after it is built', () => {
       expect(() => {
         (op as { arg: Uint8Array }).arg = new Uint8Array([0xbb]);
       }).toThrow(TypeError);
+    });
+
+    for (const size of [1, 32, 4096]) {
+      it(`${ctor.name}: writing into a result or into the bytes written leaves a ${size}-byte argument alone`, () => {
+        const arg = new Uint8Array(size).fill(0xaa);
+        const op = new ctor(arg);
+        op.call(new Uint8Array(0)).fill(0xbb);
+        const ctx = new StreamSerializationContext();
+        writeOp(ctx, op);
+        const written = ctx.getOutput();
+        written.fill(0xbb);
+        ctx.getOutput().fill(0xbb);
+        expect(op.arg).toEqual(arg);
+        expect(op.call(new Uint8Array(0))).toEqual(arg);
+        expect(op.equals(new ctor(arg))).toBe(true);
+        expect(out(op).slice(-size)).toEqual(Array.from(arg));
+      });
+    }
+
+    it(`${ctor.name}: a tree still finds its branch after every copy handed out has been written into`, () => {
+      const source = Buffer.from([0xaa]);
+      const op = new ctor(source);
+      const root = new Timestamp(new Uint8Array([0x01]));
+      const child = root.add(op);
+      source[0] = 0xbb;
+      op.arg[0] = 0xbb;
+      op.call(new Uint8Array([0x01])).fill(0xbb);
+      expect(root.add(new ctor(new Uint8Array([0xaa])))).toBe(child);
+      expect(root.add(op)).toBe(child);
+      expect(root.branches).toHaveLength(1);
+    });
+
+    it(`${ctor.name}: two 4096-byte arguments that differ in the last byte are told apart and ordered`, () => {
+      const low = new Uint8Array(4096).fill(0x11);
+      const high = new Uint8Array(low);
+      high[4095] = 0x12;
+      expect(new ctor(low).equals(new ctor(new Uint8Array(low)))).toBe(true);
+      expect(new ctor(low).equals(new ctor(high))).toBe(false);
+      expect(compareOps(new ctor(low), new ctor(high))).toBeLessThan(0);
+      expect(compareOps(new ctor(high), new ctor(low))).toBeGreaterThan(0);
+      expect(compareOps(new ctor(low), new ctor(new Uint8Array(low)))).toBe(0);
     });
   }
 
