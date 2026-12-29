@@ -122,7 +122,10 @@ export function makeLitecoin(height: number): LitecoinAttestation {
 }
 
 export function makeUnknown(tag: Uint8Array, payload: Uint8Array): UnknownAttestation {
-  if (!isBytes(tag) || tag.length !== TAG_SIZE) {
+  if (!isBytes(tag)) {
+    throw coded(new TypeError('unknown attestation tag must be a Uint8Array'), 'OTS_INVALID_ARGUMENT');
+  }
+  if (tag.length !== TAG_SIZE) {
     throw coded(new RangeError('unknown attestation tag must be exactly 8 bytes'), 'OTS_OUT_OF_RANGE');
   }
   // Invariant `compareAttestations` relies on: a known tag never belongs to an

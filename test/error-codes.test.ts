@@ -108,6 +108,31 @@ const CASES: ReadonlyArray<readonly [string, () => unknown, ErrorConstructor, st
   ['an unknown attestation tag of 7 bytes', () => makeUnknown(TAG.subarray(1), D32), RangeError, 'OTS_OUT_OF_RANGE'],
   ['an unknown attestation with the Bitcoin tag', () => makeUnknown(BITCOIN_TAG, D32), RangeError, 'OTS_OUT_OF_RANGE'],
   [
+    'an unknown attestation tag that is a string of 8 characters',
+    () => makeUnknown(bad('12345678'), D32),
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
+  ['an unknown attestation tag that is null', () => makeUnknown(bad(null), D32), TypeError, 'OTS_INVALID_ARGUMENT'],
+  [
+    'an unknown attestation tag that is an array of 8 numbers',
+    () => makeUnknown(bad([1, 2, 3, 4, 5, 6, 7, 8]), D32),
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
+  [
+    'an unknown attestation whose tag and payload are both not bytes: the tag is reported',
+    () => makeUnknown(bad('12345678'), bad('x')),
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
+  [
+    'an unknown attestation tag of 7 bytes with a payload that is not bytes: the tag is reported',
+    () => makeUnknown(TAG.subarray(1), bad('x')),
+    RangeError,
+    'OTS_OUT_OF_RANGE',
+  ],
+  [
     'an unknown attestation payload that is not bytes',
     () => makeUnknown(TAG, bad('x')),
     TypeError,

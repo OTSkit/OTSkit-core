@@ -123,6 +123,19 @@ const REJECTED: readonly Rejected[] = [
     RangeError,
     'OTS_OUT_OF_RANGE',
   ],
+  [
+    'unknown with a tag that is a string of 8 characters',
+    { kind: 'unknown', tag: '12345678', payload: new Uint8Array(1) },
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
+  ['unknown without a tag', { kind: 'unknown', payload: new Uint8Array(1) }, TypeError, 'OTS_INVALID_ARGUMENT'],
+  [
+    'unknown with a tag that is an array of 8 numbers',
+    { kind: 'unknown', tag: [1, 2, 3, 4, 5, 6, 7, 8], payload: new Uint8Array(1) },
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
   ['unknown without a payload', { kind: 'unknown', tag: OTHER }, TypeError, 'OTS_INVALID_ARGUMENT'],
   [
     'unknown with a payload of 8193 bytes',
