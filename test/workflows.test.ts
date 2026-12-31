@@ -38,7 +38,8 @@ describe('GitHub workflows', () => {
     const jobs = stepsOfEachJob(text);
 
     it('references every action by full commit SHA with its version in a comment', () => {
-      const uses = text.split('\n').filter((line) => /^\s*(- )?uses:/.test(line));
+      // The workflow of another OTSkit repository is no release: it has its own rule below.
+      const uses = text.split('\n').filter((line) => /^\s*(- )?uses:/.test(line) && !line.includes('uses: OTSkit/'));
       expect(uses.length).toBeGreaterThan(0);
       for (const line of uses) {
         expect(line).toMatch(/uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
@@ -66,6 +67,34 @@ describe('GitHub workflows', () => {
 
     it('holds no npm token: publishing authenticates with the workflow identity', () => {
       expect(text).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN/);
+    });
+  });
+
+  describe('the job that tests the packages that depend on this one', () => {
+    const jobs = jobsByName(workflows.find((w) => w.name === 'ci.yml')?.text ?? '');
+    const job = jobs.ecosystem ?? '';
+
+    it('calls the workflow of the server at one full commit SHA, with read access only', () => {
+      expect(job).toMatch(/^ {4}uses: OTSkit\/OTSkit-MCP\/\.github\/workflows\/ecosystem\.yml@[0-9a-f]{40} # main$/m);
+      expect(job).toMatch(/^ {4}permissions:\n {6}contents: read\n(?! {6})/m);
+      expect(job).not.toMatch(/secrets/);
+    });
+
+    it('hands it the package this pull request would publish, packed from the checked build', () => {
+      expect(job).toMatch(/^ {4}needs: build$/m);
+      expect(job).toMatch(/^ {4}if: github\.event_name == 'pull_request'$/m);
+      expect(job).toMatch(/^ {6}core-artifact: package$/m);
+      expect(jobs.build).toMatch(/^ {8}run: npm pack --pack-destination "\$RUNNER_TEMP\/package"$/m);
+      expect(jobs.build).toMatch(/uses: actions\/upload-artifact@[\s\S]*\n {10}name: package$/m);
+    });
+
+    it('is not waited for by the release', () => {
+      expect(jobs.release).not.toMatch(/ecosystem/);
+    });
+
+    it('is not moved by Dependabot to a release that does not have the workflow', () => {
+      const dependabot = readFileSync(new URL('../.github/dependabot.yml', import.meta.url), 'utf8');
+      expect(dependabot).toMatch(/^ {6}- dependency-name: "OTSkit\/OTSkit-MCP\*"$/m);
     });
   });
 

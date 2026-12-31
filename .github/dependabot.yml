@@ -23,3 +23,6 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Pinned to a commit of main by hand: its releases do not all carry the workflow.
+    ignore:
+      - dependency-name: "OTSkit/OTSkit-MCP*"
