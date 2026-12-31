@@ -1,3 +1,22 @@
+# [1.1.0](https://github.com/OTSkit/OTSkit-core/compare/v1.0.0...v1.1.0) (2026-12-31)
+
+
+### Bug Fixes
+
+* **detached:** fromHash checks the file hash operation before the digest ([6b4e99a](https://github.com/OTSkit/OTSkit-core/commit/6b4e99ada0d916cc602d22d6d82b48c2ce24b983))
+* **notary:** an unknown attestation tag that is not bytes is a TypeError ([c358907](https://github.com/OTSkit/OTSkit-core/commit/c3589074283858875907d2055a7b3ef65057749e))
+
+
+### Features
+
+* **timestamp:** writing and listing a tree cost what reading its bytes costs ([82248ee](https://github.com/OTSkit/OTSkit-core/commit/82248eebecc8774f2d0892a78cd668d2add488f2))
+
+
+### Performance Improvements
+
+* **ops:** append and prepend use their argument without copying it ([e39518f](https://github.com/OTSkit/OTSkit-core/commit/e39518f0915ac4434341b9b658e0d4f31c28c4a9))
+* **timestamp:** a node merged with itself is walked without redoing its keys ([41e5878](https://github.com/OTSkit/OTSkit-core/commit/41e5878132057bac389f7ade4f196cc2216f2833))
+
 # [1.0.0](https://github.com/OTSkit/OTSkit-core/compare/v0.2.0...v1.0.0) (2026-12-23)
 
 
