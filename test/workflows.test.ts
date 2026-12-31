@@ -84,7 +84,9 @@ describe('GitHub workflows', () => {
       expect(job).toMatch(/^ {4}needs: build$/m);
       expect(job).toMatch(/^ {4}if: github\.event_name == 'pull_request'$/m);
       expect(job).toMatch(/^ {6}core-artifact: package$/m);
-      expect(jobs.build).toMatch(/^ {8}run: npm pack --pack-destination "\$RUNNER_TEMP\/package"$/m);
+      expect(jobs.build).toMatch(
+        /^ {8}run: mkdir "\$RUNNER_TEMP\/package" && npm pack --pack-destination "\$RUNNER_TEMP\/package"$/m,
+      );
       expect(jobs.build).toMatch(/uses: actions\/upload-artifact@[\s\S]*\n {10}name: package$/m);
     });
 
