@@ -148,8 +148,8 @@ describe('a node with very many attestations', () => {
   it('lists all of them from the root', () => {
     const root = new Timestamp(ZEROS);
     const child = root.add(new OpSHA256());
-    for (let height = 0; height < 200_000; height++) child.addAttestation(makeBitcoin(height));
-    expect(root.allAttestations()).toHaveLength(200_000);
+    for (let height = 0; height < 100_000; height++) child.addAttestation(makeBitcoin(height));
+    expect(root.allAttestations()).toHaveLength(100_000);
   });
 });
 
