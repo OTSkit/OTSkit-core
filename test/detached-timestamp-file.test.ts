@@ -18,15 +18,15 @@ import {
 // --- CANONICAL .ots vector (121 bytes), derived from the real format (NOT from this library) ---
 // notary.js serialize: tag[8] + writeVarbytes(payload); payload pending = writeVarbytes(uri).
 // timestamp.js serialize: a single element '00 <attestation>' (1 attestation only, no 0xff).
-// Desglose byte a byte:
+// Byte by byte:
 //   004f...e89294            (31)  magic header
 //   01                       ( 1)  major version = 1
 //   08                       ( 1)  op tag = SHA256
-//   aa × 32                  (32)  digest del fichero (0xaa repetido)
-//   00                       ( 1)  marcador de attestation
+//   aa × 32                  (32)  file digest (0xaa repeated)
+//   00                       ( 1)  attestation marker
 //   83dfe30d2ef90c8e         ( 8)  tag pending
-//   2e                       ( 1)  varbytes(payload): longitud 46
-//   2d                       ( 1)  varbytes(uri): longitud 45
+//   2e                       ( 1)  varbytes(payload): length 46
+//   2d                       ( 1)  varbytes(uri): length 45
 //   687474...6f7267          (45)  "https://alice.btc.calendar.opentimestamps.org"
 const URI = 'https://alice.btc.calendar.opentimestamps.org';
 const CANONICAL_OTS_HEX =
@@ -42,28 +42,28 @@ const canonicalDtf = (): DetachedTimestampFile => {
 };
 
 describe('DetachedTimestampFile — constructor', () => {
-  it('acepta CryptOp + Timestamp con longitudes coherentes', () => {
+  it('accepts a CryptOp and a Timestamp of matching lengths', () => {
     const ts = new Timestamp(new Uint8Array(32));
     const dtf = new DetachedTimestampFile(new OpSHA256(), ts);
     expect(dtf.fileHashOp).toBeInstanceOf(OpSHA256);
     expect(dtf.timestamp).toBe(ts);
   });
 
-  it('rechaza fileHashOp que no es CryptOp', () => {
-    // @ts-expect-error OpReverse no es CryptOp
+  it('rejects a fileHashOp that is not a CryptOp', () => {
+    // @ts-expect-error OpReverse is not a CryptOp
     expect(() => new DetachedTimestampFile(new OpReverse(), new Timestamp(new Uint8Array(32)))).toThrow(TypeError);
   });
 
-  it('rechaza timestamp que no es Timestamp', () => {
+  it('rejects a timestamp that is not a Timestamp', () => {
     // @ts-expect-error deliberately invalid input
     expect(() => new DetachedTimestampFile(new OpSHA256(), {})).toThrow(TypeError);
   });
 
-  it('rechaza longitud de digest que no casa con el op (SHA256 → 32, dado 20)', () => {
+  it('rejects a digest length that does not match the op (SHA256 → 32, given 20)', () => {
     expect(() => new DetachedTimestampFile(new OpSHA256(), new Timestamp(new Uint8Array(20)))).toThrow(TypeError);
   });
 
-  it('fileDigest devuelve una copia (mutarla no afecta al objeto, B3)', () => {
+  it('fileDigest returns a copy (changing it does not change the object)', () => {
     const dtf = new DetachedTimestampFile(new OpSHA256(), new Timestamp(new Uint8Array(32)));
     const d = dtf.fileDigest();
     d[0] = 0xff;
@@ -77,7 +77,7 @@ describe('DetachedTimestampFile — serialize', () => {
   });
 });
 
-describe('DetachedTimestampFile — deserialize / compatibilidad', () => {
+describe('DetachedTimestampFile — deserialize / compatibility', () => {
   it('deserializes the canonical vector and reproduces its bytes (byte-exact round-trip)', () => {
     const bytes = hexToBytes(CANONICAL_OTS_HEX);
     const dtf = DetachedTimestampFile.deserialize(bytes);
@@ -98,7 +98,7 @@ describe('DetachedTimestampFile — deserialize / compatibilidad', () => {
     expect(back.equals(dtf)).toBe(true);
   });
 
-  it('rechaza entrada que no es Uint8Array', () => {
+  it('rejects input that is not a Uint8Array', () => {
     // @ts-expect-error deliberately invalid input
     expect(() => DetachedTimestampFile.deserialize([1, 2, 3])).toThrow(TypeError);
   });
@@ -114,19 +114,19 @@ describe('DetachedTimestampFile — deserialize / compatibilidad', () => {
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(UnsupportedVersionError);
   });
 
-  it('op del fichero que no es CryptOp → DeserializationError', () => {
+  it('a file op that is not a CryptOp → DeserializationError', () => {
     // magic + version 01 + 0xf2 (OpReverse, unary, no arg) → not a CryptOp
     const bad = hexToBytes(CANONICAL_OTS_HEX.slice(0, 64) + 'f2');
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(DeserializationError);
   });
 
-  it('keccak256 as the file hash operation → DeserializationError (A8)', () => {
+  it('keccak256 as the file hash operation → DeserializationError', () => {
     // magic + version 01 + 0x67 + a 32-byte digest + a Bitcoin attestation
     const bad = hexToBytes(CANONICAL_OTS_HEX.slice(0, 64) + '67' + '00'.repeat(32) + '000588960d73d719010105');
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(DeserializationError);
   });
 
-  it('bytes extra al final → TrailingGarbageError', () => {
+  it('extra bytes at the end → TrailingGarbageError', () => {
     const bad = hexToBytes(CANONICAL_OTS_HEX + '00');
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TrailingGarbageError);
   });
@@ -139,19 +139,19 @@ describe('DetachedTimestampFile — deserialize / compatibilidad', () => {
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(/repeated/);
   });
 
-  it('fichero truncado (URI incompleta) → TruncatedStreamError', () => {
+  it('a truncated file (incomplete URI) → TruncatedStreamError', () => {
     const bad = hexToBytes(CANONICAL_OTS_HEX.slice(0, -4));
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TruncatedStreamError);
   });
 
-  it('digest truncado → TruncatedStreamError', () => {
-    // magic + 01 + 08 (SHA256) + solo 4 bytes de digest en vez de 32
+  it('a truncated digest → TruncatedStreamError', () => {
+    // magic + 01 + 08 (SHA256) + only 4 bytes of digest instead of 32
     const bad = hexToBytes(CANONICAL_OTS_HEX.slice(0, 66) + 'aaaaaaaa');
     expect(() => DetachedTimestampFile.deserialize(bad)).toThrow(TruncatedStreamError);
   });
 });
 
-describe('DetachedTimestampFile — a pending attestation with an empty URI (R1)', () => {
+describe('DetachedTimestampFile — a pending attestation with an empty URI', () => {
   // The tree bytes are the ones python-opentimestamps 0.5.0 writes for
   // BitcoinBlockHeaderAttestation(5) next to PendingAttestation(''), not what this library gives.
   const HEAD = CANONICAL_OTS_HEX.slice(0, 64) + '08' + 'ab'.repeat(32);
@@ -177,43 +177,43 @@ describe('DetachedTimestampFile — a pending attestation with an empty URI (R1)
 });
 
 describe('DetachedTimestampFile — fromBytes / fromHash', () => {
-  it('fromBytes hashea el contenido completo (mayor que 4096) con el digest correcto', () => {
+  it('fromBytes hashes the whole content (larger than 4096) to the right digest', () => {
     const big = new Uint8Array(10000).fill(0x41);
     const dtf = DetachedTimestampFile.fromBytes(new OpSHA256(), big);
     expect(dtf.fileDigest().length).toBe(32);
     expect(bytesToHex(dtf.fileDigest())).toBe(createHash('sha256').update(big).digest('hex'));
   });
 
-  it('fromBytes rechaza fileHashOp que no es CryptOp', () => {
-    // @ts-expect-error OpReverse no es CryptOp
+  it('fromBytes rejects a fileHashOp that is not a CryptOp', () => {
+    // @ts-expect-error OpReverse is not a CryptOp
     expect(() => DetachedTimestampFile.fromBytes(new OpReverse(), new Uint8Array(4))).toThrow(TypeError);
   });
 
   it('fromBytes rejects ArrayBuffer (avoids silently hashing nothing)', () => {
-    // @ts-expect-error ArrayBuffer no es Uint8Array
+    // @ts-expect-error an ArrayBuffer is not a Uint8Array
     expect(() => DetachedTimestampFile.fromBytes(new OpSHA256(), new ArrayBuffer(8))).toThrow(TypeError);
   });
 
-  it('fromHash construye desde un digest ya calculado', () => {
+  it('fromHash builds from a digest already computed', () => {
     const dtf = DetachedTimestampFile.fromHash(new OpSHA256(), new Uint8Array(32).fill(0x11));
     expect(bytesToHex(dtf.fileDigest())).toBe('11'.repeat(32));
   });
 
-  it('fromHash valida la longitud del digest contra el op', () => {
+  it('fromHash checks the digest length against the op', () => {
     expect(() => DetachedTimestampFile.fromHash(new OpSHA256(), new Uint8Array(20))).toThrow(TypeError);
   });
 });
 
-describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation (M3)', () => {
-  it('fromBytes con OpSHA1 lanza WeakHashError', () => {
+describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation', () => {
+  it('fromBytes with OpSHA1 throws WeakHashError', () => {
     expect(() => DetachedTimestampFile.fromBytes(new OpSHA1(), new Uint8Array(10))).toThrow(WeakHashError);
   });
 
-  it('fromBytes con OpRIPEMD160 lanza WeakHashError', () => {
+  it('fromBytes with OpRIPEMD160 throws WeakHashError', () => {
     expect(() => DetachedTimestampFile.fromBytes(new OpRIPEMD160(), new Uint8Array(10))).toThrow(WeakHashError);
   });
 
-  it('fromBytes con OpSHA1 sin flag lanza WeakHashError', () => {
+  it('fromBytes with OpSHA1 and no flag throws WeakHashError', () => {
     expect(() => DetachedTimestampFile.fromBytes(new OpSHA1(), new Uint8Array(10))).toThrow(WeakHashError);
   });
 
@@ -222,7 +222,7 @@ describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation (M3)', 
     expect(() => DetachedTimestampFile.fromBytes({}, new Uint8Array(10))).toThrow(TypeError);
   });
 
-  it('fromBytes con OpSHA1 y allowWeakHashForLegacyInterop:true permite crear', () => {
+  it('fromBytes with OpSHA1 and allowWeakHashForLegacyInterop:true builds the file', () => {
     const dtf = DetachedTimestampFile.fromBytes(new OpSHA1(), new Uint8Array(10), {
       allowWeakHashForLegacyInterop: true,
     });
@@ -230,20 +230,20 @@ describe('DetachedTimestampFile — SHA-1/RIPEMD-160 blocked at creation (M3)', 
     expect(dtf.fileDigest().length).toBe(20);
   });
 
-  it('fromBytes con OpRIPEMD160 y allowWeakHashForLegacyInterop:true permite crear', () => {
+  it('fromBytes with OpRIPEMD160 and allowWeakHashForLegacyInterop:true builds the file', () => {
     const dtf = DetachedTimestampFile.fromBytes(new OpRIPEMD160(), new Uint8Array(10), {
       allowWeakHashForLegacyInterop: true,
     });
     expect(dtf.fileHashOp).toBeInstanceOf(OpRIPEMD160);
   });
 
-  it('fromBytes con OpSHA256 sigue funcionando (hash fuerte)', () => {
+  it('fromBytes with OpSHA256 still works (strong hash)', () => {
     const dtf = DetachedTimestampFile.fromBytes(new OpSHA256(), new Uint8Array(32));
     expect(dtf.fileHashOp).toBeInstanceOf(OpSHA256);
   });
 });
 
-describe('DetachedTimestampFile — repeated attestation (A3)', () => {
+describe('DetachedTimestampFile — repeated attestation', () => {
   it('a file that writes the same attestation twice is read as one and written back as the canonical file', () => {
     const header = CANONICAL_OTS_HEX.slice(0, 33 * 2 + 32 * 2);
     const attestation = CANONICAL_OTS_HEX.slice(header.length);
@@ -255,7 +255,7 @@ describe('DetachedTimestampFile — repeated attestation (A3)', () => {
   });
 });
 
-describe('DetachedTimestampFile — block height limit (A4)', () => {
+describe('DetachedTimestampFile — block height limit', () => {
   const header = CANONICAL_OTS_HEX.slice(0, 33 * 2 + 32 * 2);
   const bitcoin = (heightPayload: string) => hexToBytes(header + '00' + '0588960d73d71901' + heightPayload);
 
@@ -270,7 +270,7 @@ describe('DetachedTimestampFile — block height limit (A4)', () => {
   });
 });
 
-describe('DetachedTimestampFile — major version is a single byte (A5)', () => {
+describe('DetachedTimestampFile — major version is a single byte', () => {
   const MAGIC_HEX = CANONICAL_OTS_HEX.slice(0, 62);
   const BODY_HEX = CANONICAL_OTS_HEX.slice(64);
 
@@ -312,7 +312,7 @@ describe('DetachedTimestampFile — equals', () => {
     expect(mk().equals(mk())).toBe(true);
   });
 
-  it('distinto fileHashOp → false (SHA1 vs RIPEMD160, ambos digest 20)', () => {
+  it('a different fileHashOp → false (SHA1 vs RIPEMD160, both 20-byte digests)', () => {
     const mk = (op: OpSHA1 | OpRIPEMD160) => {
       const t = new Timestamp(new Uint8Array(20));
       t.addAttestation(makePending('https://a.org'));
@@ -321,19 +321,19 @@ describe('DetachedTimestampFile — equals', () => {
     expect(mk(new OpSHA1()).equals(mk(new OpRIPEMD160()))).toBe(false);
   });
 
-  it('distinto timestamp → false', () => {
+  it('a different timestamp → false', () => {
     const a = new DetachedTimestampFile(new OpSHA256(), new Timestamp(new Uint8Array(32).fill(1)));
     const b = new DetachedTimestampFile(new OpSHA256(), new Timestamp(new Uint8Array(32).fill(2)));
     expect(a.equals(b)).toBe(false);
   });
 
-  it('algo que no es DetachedTimestampFile → false', () => {
+  it('something that is not a DetachedTimestampFile → false', () => {
     const a = new DetachedTimestampFile(new OpSHA256(), new Timestamp(new Uint8Array(32)));
     expect(a.equals({})).toBe(false);
   });
 });
 
-// ─── B3: nothing outside the file object can change what it holds ──────────────
+// ─── nothing outside the file object can change what it holds ──────────────
 
 describe('a detached timestamp file owns its state', () => {
   it('its hash operation and its timestamp cannot be replaced', () => {
@@ -368,7 +368,7 @@ describe('a detached timestamp file owns its state', () => {
 
 // Another realm (an iframe, a jsdom or vm test sandbox) has its own Uint8Array: same bytes,
 // another constructor, so `instanceof Uint8Array` is false for them here.
-describe('DetachedTimestampFile — bytes created in another realm (R3)', () => {
+describe('DetachedTimestampFile — bytes created in another realm', () => {
   it('a .ots in a Uint8Array of another realm is read, rewritten identically and answered with bytes of this realm', () => {
     const foreign = runInNewContext('new Uint8Array(bytes)', {
       bytes: [...hexToBytes(CANONICAL_OTS_HEX)],

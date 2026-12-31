@@ -7,7 +7,7 @@ import { makeBitcoin } from '../src/notary.js';
 import { bytesToHex } from '../src/utils.js';
 
 describe('catSha256', () => {
-  it('la punta es SHA256(left.msg ++ right.msg)', () => {
+  it('the tip is SHA256(left.msg ++ right.msg)', () => {
     const left = new Timestamp(new Uint8Array([0x01]));
     const right = new Timestamp(new Uint8Array([0x02]));
     const tip = catSha256(left, right);
@@ -21,11 +21,11 @@ describe('catSha256', () => {
     catSha256(left, right);
     const leftConcat = left.branches[0]!.stamp;
     const rightConcat = right.branches[0]!.stamp;
-    expect(leftConcat).toBe(rightConcat); // MISMO objeto (cross-link)
+    expect(leftConcat).toBe(rightConcat); // the SAME object (cross-link)
     expect(Array.from(leftConcat.msg)).toEqual([0x01, 0x02]);
   });
 
-  it('left obtiene OpAppend(right.msg) y right obtiene OpPrepend(left.msg)', () => {
+  it('left gets OpAppend(right.msg) and right gets OpPrepend(left.msg)', () => {
     const left = new Timestamp(new Uint8Array([0xaa]));
     const right = new Timestamp(new Uint8Array([0xbb]));
     catSha256(left, right);
@@ -35,7 +35,7 @@ describe('catSha256', () => {
     expect(Array.from((right.branches[0]!.op as OpPrepend).arg)).toEqual([0xaa]);
   });
 
-  it('una attestation en la punta completa ambas hojas', () => {
+  it('an attestation on the tip completes both leaves', () => {
     const left = new Timestamp(new Uint8Array([0x01]));
     const right = new Timestamp(new Uint8Array([0x02]));
     const tip = catSha256(left, right);
@@ -44,7 +44,7 @@ describe('catSha256', () => {
     expect(right.hasBitcoinAttestation()).toBe(true);
   });
 
-  it('rechaza argumentos que no son Timestamp', () => {
+  it('rejects arguments that are not Timestamps', () => {
     const t = new Timestamp(new Uint8Array([0x01]));
     // @ts-expect-error deliberately invalid input
     expect(() => catSha256(t, {})).toThrow(TypeError);
@@ -102,17 +102,17 @@ describe('makeMerkleTree', () => {
     }
   });
 
-  it('empty list → EmptyMerkleTreeError (B4)', () => {
+  it('empty list → EmptyMerkleTreeError', () => {
     expect(() => makeMerkleTree([])).toThrow(EmptyMerkleTreeError);
   });
 
-  it('elemento que no es Timestamp → TypeError (B5)', () => {
+  it('an element that is not a Timestamp → TypeError', () => {
     const ok = new Timestamp(new Uint8Array([1]));
     // @ts-expect-error deliberately invalid input
     expect(() => makeMerkleTree([ok, {}])).toThrow(TypeError);
   });
 
-  it('no reemplaza ni reordena el array de entrada', () => {
+  it('neither replaces nor reorders the input array', () => {
     const a = new Timestamp(new Uint8Array([1]));
     const b = new Timestamp(new Uint8Array([2]));
     const arr = [a, b];

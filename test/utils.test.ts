@@ -12,11 +12,11 @@ describe('hexToBytes / bytesToHex', () => {
     expect(hexToBytes('00ff10')).toEqual(new Uint8Array([0x00, 0xff, 0x10]));
   });
 
-  it('rechaza longitud impar', () => {
+  it('rejects an odd length', () => {
     expect(() => hexToBytes('abc')).toThrow(/length/i);
   });
 
-  it('rechaza caracteres no-hex', () => {
+  it('rejects non-hex characters', () => {
     expect(() => hexToBytes('zz')).toThrow(/hex/i);
   });
 

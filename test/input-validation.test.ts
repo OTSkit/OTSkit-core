@@ -123,6 +123,19 @@ const REJECTED: readonly Rejected[] = [
     RangeError,
     'OTS_OUT_OF_RANGE',
   ],
+  [
+    'unknown with a tag that is a string of 8 characters',
+    { kind: 'unknown', tag: '12345678', payload: new Uint8Array(1) },
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
+  ['unknown without a tag', { kind: 'unknown', payload: new Uint8Array(1) }, TypeError, 'OTS_INVALID_ARGUMENT'],
+  [
+    'unknown with a tag that is an array of 8 numbers',
+    { kind: 'unknown', tag: [1, 2, 3, 4, 5, 6, 7, 8], payload: new Uint8Array(1) },
+    TypeError,
+    'OTS_INVALID_ARGUMENT',
+  ],
   ['unknown without a payload', { kind: 'unknown', tag: OTHER }, TypeError, 'OTS_INVALID_ARGUMENT'],
   [
     'unknown with a payload of 8193 bytes',
@@ -243,6 +256,14 @@ describe('a file hashed with SHA-1 or RIPEMD-160 is only built with the explicit
       expect(build(makeOp(), yes).fileHashOp.tagName).toBe(name);
     });
 
+    it('fromHash refuses it before it looks at the digest', () => {
+      for (const digest of ['abc', new Uint8Array(4097)]) {
+        const error = thrown(() => DetachedTimestampFile.fromHash(makeOp(), bad(digest)));
+        expect(error).toBeInstanceOf(WeakHashError);
+        expect(error?.code).toBe('OTS_WEAK_HASH');
+      }
+    });
+
     it('fromBytes never builds it', () => {
       expect(thrown(() => DetachedTimestampFile.fromBytes(makeOp(), D20))).toBeInstanceOf(WeakHashError);
     });
@@ -259,6 +280,17 @@ describe('a file hashed with SHA-1 or RIPEMD-160 is only built with the explicit
 
   it('SHA-256 needs no option', () => {
     expect(DetachedTimestampFile.fromHash(new OpSHA256(), D32).fileHashOp.tagName).toBe('sha256');
+  });
+
+  it('fromHash refuses what is not a file hash before it looks at the digest', () => {
+    // Both refusals carry the same code: only the message tells which argument was looked at first.
+    for (const digest of ['abc', new Uint8Array(4097)]) {
+      for (const op of [new OpReverse(), null]) {
+        const error = thrown(() => DetachedTimestampFile.fromHash(bad(op), bad(digest))) as Error & { code?: string };
+        expect(error.code).toBe('OTS_INVALID_ARGUMENT');
+        expect(error.message).toContain('fileHashOp');
+      }
+    }
   });
 });
 
@@ -310,7 +342,7 @@ describe('a value of the wrong type is an error with a code, never a result', ()
 });
 
 // Another realm (an iframe, a jsdom or vm test sandbox) has its own Uint8Array constructor.
-describe('bytes of another realm are bytes (R3)', () => {
+describe('bytes of another realm are bytes', () => {
   const foreign = (bytes: Uint8Array): Uint8Array =>
     runInNewContext('new Uint8Array(bytes)', { bytes: [...bytes] }) as Uint8Array;
   const hex = (bytes: Uint8Array) => bytesToHex(new Uint8Array(bytes));
@@ -388,7 +420,7 @@ describe('bytes of another realm are bytes (R3)', () => {
   });
 });
 
-describe('only a real Uint8Array is bytes (R3)', () => {
+describe('only a real Uint8Array is bytes', () => {
   const NOT_BYTES: ReadonlyArray<readonly [string, unknown]> = [
     ['an ArrayBuffer', new ArrayBuffer(32)],
     ['a DataView', new DataView(new ArrayBuffer(32))],

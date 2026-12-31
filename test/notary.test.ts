@@ -23,7 +23,7 @@ const serializeAttestation = (ctx: StreamSerializationContext, att: Attestation)
   writeAttestation(ctx, parseAttestation(att));
 
 describe('factories', () => {
-  it('makePending fija el tag correcto y conserva uri/uriBytes', () => {
+  it('makePending sets the right tag and keeps uri/uriBytes', () => {
     const att = makePending('https://a.pool.opentimestamps.org');
     expect(att.kind).toBe('pending');
     expect(bytesToHex(att.tag)).toBe('83dfe30d2ef90c8e');
@@ -31,7 +31,7 @@ describe('factories', () => {
     expect(Array.from(att.uriBytes)).toEqual(Array.from(new TextEncoder().encode(att.uri)));
   });
 
-  it('makePending keeps an empty URI, as the reference does (R1)', () => {
+  it('makePending keeps an empty URI, as the reference does', () => {
     const att = makePending('');
     expect(att.uri).toBe('');
     expect(att.uriBytes.length).toBe(0);
@@ -44,7 +44,7 @@ describe('factories', () => {
     },
   );
 
-  it('makeBitcoin / makeLitecoin fijan tag y altura', () => {
+  it('makeBitcoin / makeLitecoin set tag and height', () => {
     const b = makeBitcoin(500);
     expect(b.kind).toBe('bitcoin');
     expect(bytesToHex(b.tag)).toBe('0588960d73d71901');
@@ -61,26 +61,26 @@ describe('factories', () => {
     expect(() => makeBitcoin(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
   });
 
-  it('makeUnknown exige tag de 8 bytes', () => {
+  it('makeUnknown requires an 8-byte tag', () => {
     const att = makeUnknown(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), new Uint8Array([9, 9]));
     expect(att.kind).toBe('unknown');
     expect(Array.from(att.payload)).toEqual([9, 9]);
     expect(() => makeUnknown(new Uint8Array(7), new Uint8Array(0))).toThrow(/8 bytes/);
   });
 
-  it('makeUnknown rechaza los tags conocidos (mantiene la invariante de compareAttestations)', () => {
+  it('makeUnknown rejects the known tags (keeps the invariant of compareAttestations)', () => {
     const bitcoinTag = new Uint8Array([0x05, 0x88, 0x96, 0x0d, 0x73, 0xd7, 0x19, 0x01]);
     const pendingTag = new Uint8Array([0x83, 0xdf, 0xe3, 0x0d, 0x2e, 0xf9, 0x0c, 0x8e]);
     expect(() => makeUnknown(bitcoinTag, new Uint8Array(0))).toThrow(/known/);
     expect(() => makeUnknown(pendingTag, new Uint8Array(0))).toThrow(/known/);
   });
 
-  it('makeUnknown rechaza payload que no es Uint8Array', () => {
+  it('makeUnknown rejects a payload that is not a Uint8Array', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(() => makeUnknown(new Uint8Array(8), 'not-a-uint8array' as any)).toThrow(TypeError);
   });
 
-  it('a bad URI given to makePending is a wrong call, not bytes that failed to read (R5)', () => {
+  it('a bad URI given to makePending is a wrong call, not bytes that failed to read', () => {
     const failure = (() => {
       try {
         makePending('a b');
@@ -93,14 +93,14 @@ describe('factories', () => {
     expect(failure?.code).toBe('OTS_INVALID_URI');
   });
 
-  it('makePending acepta URI de 1000 bytes y rechaza 1001 (PendingUriError)', () => {
+  it('makePending accepts a 1000-byte URI and rejects 1001 (PendingUriError)', () => {
     const ok = 'a'.repeat(1000);
     expect(makePending(ok).uri).toBe(ok);
     expect(() => makePending('a'.repeat(1001))).toThrow(PendingUriError);
   });
 });
 
-// ─── Task 3: deserializeAttestation ────────────────────────────────────────────
+// ─── deserializeAttestation ────────────────────────────────────────────
 
 const PENDING_TAG_BYTES = [0x83, 0xdf, 0xe3, 0x0d, 0x2e, 0xf9, 0x0c, 0x8e];
 const BITCOIN_TAG_BYTES = [0x05, 0x88, 0x96, 0x0d, 0x73, 0xd7, 0x19, 0x01];
@@ -110,7 +110,7 @@ const de = (bytes: number[]) => new StreamDeserializationContext(new Uint8Array(
 
 describe('deserializeAttestation', () => {
   it('pending: tag + varbytes(uri)', () => {
-    // payload = varbytes("ab") = [0x02, 0x61, 0x62]; outer varbytes envuelve eso → [0x03, ...]
+    // payload = varbytes("ab") = [0x02, 0x61, 0x62]; the outer varbytes wraps that → [0x03, ...]
     const att = deserializeAttestation(de([...PENDING_TAG_BYTES, 0x03, 0x02, 0x61, 0x62]));
     expect(att.kind).toBe('pending');
     if (att.kind === 'pending') expect(att.uri).toBe('ab');
@@ -129,7 +129,7 @@ describe('deserializeAttestation', () => {
     if (att.kind === 'litecoin') expect(att.height).toBe(5);
   });
 
-  it('tag desconocido → kind unknown con payload opaco', () => {
+  it('an unknown tag → kind unknown with an opaque payload', () => {
     const att = deserializeAttestation(de([1, 2, 3, 4, 5, 6, 7, 8, 0x02, 0xaa, 0xbb]));
     expect(att.kind).toBe('unknown');
     if (att.kind === 'unknown') {
@@ -138,11 +138,11 @@ describe('deserializeAttestation', () => {
     }
   });
 
-  it('tag truncado (<8 bytes) → TruncatedStreamError', () => {
+  it('a truncated tag (<8 bytes) → TruncatedStreamError', () => {
     expect(() => deserializeAttestation(de([1, 2, 3]))).toThrow(TruncatedStreamError);
   });
 
-  it('longitud de payload (varuint) truncada → TruncatedStreamError', () => {
+  it('a truncated payload length (varuint) → TruncatedStreamError', () => {
     expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, 0x80]))).toThrow(TruncatedStreamError);
   });
 
@@ -159,18 +159,18 @@ describe('deserializeAttestation', () => {
     expect(() => deserializeAttestation(de([1, 2, 3, 4, 5, 6, 7, 8, 0x81, 0x40]))).toThrow(OversizedDataError);
   });
 
-  it('tipo conocido con bytes extra al final del payload → TrailingGarbageError', () => {
-    // payload bitcoin = varuint(1) + basura [0xff] → [0x01, 0xff], outer = [0x02, 0x01, 0xff]
+  it('a known type with extra bytes after its payload → TrailingGarbageError', () => {
+    // payload bitcoin = varuint(1) + garbage [0xff] → [0x01, 0xff], outer = [0x02, 0x01, 0xff]
     expect(() => deserializeAttestation(de([...BITCOIN_TAG_BYTES, 0x02, 0x01, 0xff]))).toThrow(TrailingGarbageError);
   });
 
   it('invalid URI in pending → InvalidUriError (not undefined)', () => {
-    // payload = varbytes(" ") = [0x01, 0x20] (espacio no permitido); outer = [0x02, 0x01, 0x20]
+    // payload = varbytes(" ") = [0x01, 0x20] (a space is not allowed); outer = [0x02, 0x01, 0x20]
     expect(() => deserializeAttestation(de([...PENDING_TAG_BYTES, 0x02, 0x01, 0x20]))).toThrow(InvalidUriError);
   });
 });
 
-// ─── Task 4: serializeAttestation / round-trip ─────────────────────────────────
+// ─── serializeAttestation / round-trip ─────────────────────────────────
 
 function MAX_PAYLOAD_SIZE_FOR_TEST(): number {
   return 8192;
@@ -182,11 +182,11 @@ const roundtrip = (att: Attestation): Attestation => {
   return deserializeAttestation(new StreamDeserializationContext(sc.getOutput()));
 };
 
-// ─── A4: a block height fits in 32 bits ───────────────────────────────────────
+// ─── a block height fits in 32 bits ───────────────────────────────────────
 // Vectors run through python-opentimestamps 0.5.0: 2**32 - 1 is read, 2**32 and
 // 2**40 raise DeserializationError ("Block height too large").
 
-describe('block height limit (A4)', () => {
+describe('block height limit', () => {
   const HEIGHT_2_32 = [0x05, 0x80, 0x80, 0x80, 0x80, 0x10];
 
   it('a bitcoin attestation with height 2**32 is rejected when read', () => {
@@ -242,25 +242,25 @@ describe('serializeAttestation / round-trip', () => {
     if (back.kind === 'pending') expect(back.uri).toBe('https://b.pool.opentimestamps.org');
   });
 
-  it.each([0, 1, 127, 128, 65535, 2 ** 32 - 1])('round-trip bitcoin altura %i', (h) => {
+  it.each([0, 1, 127, 128, 65535, 2 ** 32 - 1])('round-trip bitcoin height %i', (h) => {
     const back = roundtrip(makeBitcoin(h));
     expect(back.kind).toBe('bitcoin');
     if (back.kind === 'bitcoin') expect(back.height).toBe(h);
   });
 
-  it.each([0, 1, 127, 128, 65535, 2 ** 32 - 1])('round-trip litecoin altura %i', (h) => {
+  it.each([0, 1, 127, 128, 65535, 2 ** 32 - 1])('round-trip litecoin height %i', (h) => {
     const back = roundtrip(makeLitecoin(h));
     expect(back.kind).toBe('litecoin');
     if (back.kind === 'litecoin') expect(back.height).toBe(h);
   });
 
-  it.each([0, 1, 100, MAX_PAYLOAD_SIZE_FOR_TEST()])('round-trip unknown payload de %i bytes', (n) => {
+  it.each([0, 1, 100, MAX_PAYLOAD_SIZE_FOR_TEST()])('round-trip unknown payload of %i bytes', (n) => {
     const back = roundtrip(makeUnknown(new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2]), new Uint8Array(n)));
     expect(back.kind).toBe('unknown');
     if (back.kind === 'unknown') expect(back.payload.length).toBe(n);
   });
 
-  // A7: the writer never produces a payload its own reader rejects.
+  // The writer never produces a payload its own reader rejects.
   it('makeUnknown rejects a payload of 8193 bytes', () => {
     expect(() => makeUnknown(new Uint8Array(8), new Uint8Array(8193))).toThrow(RangeError);
   });
@@ -280,31 +280,31 @@ describe('serializeAttestation / round-trip', () => {
   });
 });
 
-// ─── Task 5: compareAttestations ───────────────────────────
+// ─── compareAttestations ───────────────────────────
 
 describe('compareAttestations', () => {
-  it('ordena por tag entre tipos distintos', () => {
+  it('orders by tag across types', () => {
     // bitcoin tag (0x05...) < litecoin tag (0x06...) < pending tag (0x83...)
     expect(compareAttestations(makeBitcoin(9), makeLitecoin(0))).toBeLessThan(0);
     expect(compareAttestations(makePending('a'), makeBitcoin(0))).toBeGreaterThan(0);
   });
 
-  it('a igual tag, bitcoin ordena por altura', () => {
+  it('with the same tag, bitcoin orders by height', () => {
     expect(compareAttestations(makeBitcoin(100), makeBitcoin(200))).toBeLessThan(0);
     expect(compareAttestations(makeBitcoin(200), makeBitcoin(100))).toBeGreaterThan(0);
     expect(compareAttestations(makeBitcoin(50), makeBitcoin(50))).toBe(0);
   });
 
-  it('litecoin ordena por altura', () => {
+  it('litecoin orders by height', () => {
     expect(compareAttestations(makeLitecoin(1), makeLitecoin(2))).toBeLessThan(0);
   });
 
-  it('pending ordena por uriBytes', () => {
+  it('pending orders by uriBytes', () => {
     expect(compareAttestations(makePending('a'), makePending('b'))).toBeLessThan(0);
     expect(compareAttestations(makePending('a'), makePending('a'))).toBe(0);
   });
 
-  it('unknown ordena por payload a igual tag', () => {
+  it('unknown orders by payload when the tag is the same', () => {
     const tag = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(
       compareAttestations(makeUnknown(tag, new Uint8Array([1])), makeUnknown(tag, new Uint8Array([2]))),
@@ -312,12 +312,12 @@ describe('compareAttestations', () => {
   });
 });
 
-// ─── M4: verifyAgainstRawHeader — explicit endianness ─────────────────────────
+// ─── verifyAgainstRawHeader — explicit endianness ─────────────────────────
 
 // Bitcoin genesis block header (80 bytes):
 //   version:      01000000  (little-endian)
-//   prev_hash:    0000...0000  (32 bytes ceros)
-//   merkle_root:  3ba3edfd...e4a  (orden interno, 32 bytes)
+//   prev_hash:    0000...0000  (32 zero bytes)
+//   merkle_root:  3ba3edfd...e4a  (internal order, 32 bytes)
 //   time:         29ab5f49  (LE) = 1231006505
 //   bits:         ffff001d
 //   nonce:        1dac2b7c
@@ -329,30 +329,30 @@ const GENESIS_RAW_HEADER_HEX =
   'ffff001d' +
   '1dac2b7c';
 
-describe('verifyAgainstRawHeader (M4)', () => {
+describe('verifyAgainstRawHeader', () => {
   it('genesis block: verifies with the merkle root in internal order', () => {
     const rawHeader = hexToBytes(GENESIS_RAW_HEADER_HEX);
     const merkleRootInternal = hexToBytes('3ba3edfd7a7b12b27ac72c3e67768f617fc81bc3888a51323a9fb8aa4b1e5e4a');
     expect(verifyAgainstRawHeader(merkleRootInternal, rawHeader)).toBe(1231006505);
   });
 
-  it('falla con merkle root en orden de display (invertido) — detecta bug de endianness', () => {
+  it('fails with the merkle root in display order (reversed): catches an endianness bug', () => {
     const rawHeader = hexToBytes(GENESIS_RAW_HEADER_HEX);
-    // Orden de display = bytes invertidos respecto al orden interno
+    // Display order = the bytes of the internal order, reversed
     const merkleRootDisplay = hexToBytes('4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b');
     expect(() => verifyAgainstRawHeader(merkleRootDisplay, rawHeader)).toThrow(VerificationError);
   });
 
-  it('header de longitud distinta a 80 → VerificationError', () => {
+  it('a header that is not 80 bytes → VerificationError', () => {
     expect(() => verifyAgainstRawHeader(new Uint8Array(32), new Uint8Array(79))).toThrow(VerificationError);
   });
 
-  it('digest de longitud distinta a 32 → VerificationError', () => {
+  it('a digest that is not 32 bytes → VerificationError', () => {
     expect(() => verifyAgainstRawHeader(new Uint8Array(31), new Uint8Array(80))).toThrow(VerificationError);
   });
 });
 
-// ─── Task 6: verifyAgainstBlockheader ──────────────────────────────────────────
+// ─── verifyAgainstBlockheader ──────────────────────────────────────────
 
 // Block 358391, the one that seals hello-world.txt.ots. MSG is the message of its Bitcoin
 // attestation (bytes 36..68 of the header); ROOT is the merkle root as Bitcoin Core's RPC,
@@ -366,26 +366,26 @@ describe('verifyAgainstBlockheader', () => {
     expect(verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 1432827678 })).toBe(1432827678);
   });
 
-  it('digest de 31 bytes → VerificationError', () => {
+  it('a 31-byte digest → VerificationError', () => {
     expect(() => verifyAgainstBlockheader(new Uint8Array(31), { merkleroot: ROOT, time: 1 })).toThrow(
       VerificationError,
     );
   });
 
-  it('digest de 33 bytes → VerificationError', () => {
+  it('a 33-byte digest → VerificationError', () => {
     expect(() => verifyAgainstBlockheader(new Uint8Array(33), { merkleroot: ROOT, time: 1 })).toThrow(
       VerificationError,
     );
   });
 
-  it('merkleroot no es hex de 64 → VerificationError', () => {
+  it('a merkleroot that is not 64 hex characters → VerificationError', () => {
     expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: 'zz', time: 1 })).toThrow(VerificationError);
     expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: 'a'.repeat(63), time: 1 })).toThrow(
       VerificationError,
     );
   });
 
-  it('block.time no entero o no positivo → VerificationError', () => {
+  it('a block.time that is not a positive integer → VerificationError', () => {
     expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 1.5 })).toThrow(VerificationError);
     expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 0 })).toThrow(VerificationError);
   });
@@ -395,7 +395,7 @@ describe('verifyAgainstBlockheader', () => {
     expect(() => verifyAgainstBlockheader(digestOk, { merkleroot: ROOT, time: 2 ** 32 })).toThrow(VerificationError);
   });
 
-  it('digest no coincide con merkleroot → VerificationError', () => {
+  it('a digest that differs from the merkleroot → VerificationError', () => {
     const other = hexToBytes('b'.repeat(64));
     expect(() => verifyAgainstBlockheader(other, { merkleroot: ROOT, time: 1 })).toThrow(VerificationError);
   });
@@ -421,7 +421,7 @@ describe('verifyAgainstBlockheader', () => {
   });
 });
 
-describe('verifyAgainstRawHeader — block time cero', () => {
+describe('verifyAgainstRawHeader — block time zero', () => {
   it('throws VerificationError when block time is zero (line 285)', () => {
     const rawHeader = new Uint8Array(80);
     const digest = new Uint8Array(32);
@@ -435,7 +435,7 @@ describe('verifyAgainstRawHeader — block time cero', () => {
   });
 });
 
-// ─── B3: attestation bytes are copies, whatever array type they come from ──────
+// ─── attestation bytes are copies, whatever array type they come from ──────
 
 describe('an attestation does not share memory with what it was built or read from', () => {
   it('makeUnknown does not follow later writes to a Node Buffer payload or tag', () => {

@@ -1,7 +1,7 @@
 // src/timestamp.ts
 import { coded } from './coded.js';
 import { StreamDeserializationContext, StreamSerializationContext, NODE_COST, READ_BUDGET } from './context.js';
-import { type Op, type OpBinary, MAX_MSG_LENGTH, isBuiltInOp, readOp, writeOp } from './ops.js';
+import { type Op, MAX_MSG_LENGTH, compareOps, isBuiltInOp, readOp, writeOp } from './ops.js';
 import {
   type Attestation,
   deserializeAttestation,
@@ -10,7 +10,7 @@ import {
   copyAttestation,
   parseAttestation,
 } from './notary.js';
-import { bytesEqual, bytesToHex, compareBytes, isBytes } from './utils.js';
+import { bytesEqual, bytesToHex, isBytes } from './utils.js';
 import {
   TreeTooDeepError,
   TimestampTooDeepError,
@@ -18,6 +18,7 @@ import {
   EmptyTimestampError,
   MergeError,
   MergeBudgetError,
+  ExpansionBudgetError,
   TimestampCycleError,
 } from './errors.js';
 
@@ -50,6 +51,25 @@ export class Changes {
     this.#spent += cost;
     if (this.#spent > READ_BUDGET) {
       throw new MergeBudgetError(`this merge would take more than the ${READ_BUDGET} bytes a merge may spend`);
+    }
+  }
+}
+
+/**
+ * What writing or listing a tree has cost so far. Both go once per path, so a tree whose nodes
+ * are shared can ask for millions; they are charged what reading the written bytes is charged
+ * (`READ_BUDGET`, the same amounts), so whatever is written can be read back and a tree that
+ * was read can always be written and listed.
+ */
+class Expansion {
+  #spent = 0;
+
+  charge(cost: number): void {
+    this.#spent += cost;
+    if (this.#spent > READ_BUDGET) {
+      throw new ExpansionBudgetError(
+        `writing or listing this tree would take more than the ${READ_BUDGET} bytes a read may spend`,
+      );
     }
   }
 }
@@ -133,15 +153,6 @@ function attestationKey(att: Attestation): string {
 }
 
 /**
- * Write order of sibling branches, the one python-opentimestamps uses: by tag,
- * then by raw argument bytes (a shorter argument that is a prefix goes first).
- * Two different operations of one node with the same tag are both append or both prepend.
- */
-function compareOps(a: Op, b: Op): number {
-  return a.tag - b.tag || compareBytes((a as OpBinary).arg, (b as OpBinary).arg);
-}
-
-/**
  * Proof tree node: a message (`msg`), its direct attestations and its branches
  * (each branch is an op that transforms `msg` and points at a sub-timestamp).
  */
@@ -162,7 +173,7 @@ export class Timestamp {
       changes ? parent.#link(op, stamp, changes) : atomically((own) => parent.#link(op, stamp, own));
     grow = (parent, op, changes) => parent.#add(op, changes);
     read = (ctx, initialMsg, depth) => Timestamp.#deserialize(ctx, initialMsg, depth);
-    write = (ctx, stamp) => stamp.#serialize(ctx, 0);
+    write = (ctx, stamp) => stamp.#serialize(ctx, 0, new Expansion());
   }
 
   constructor(msg: Uint8Array) {
@@ -292,22 +303,30 @@ export class Timestamp {
    * attestations first (by tag, then content), then branches (by op tag, then raw argument
    * bytes), as python-opentimestamps writes them. Reading accepts any order, so writing back
    * a tree made by another tool may reorder its siblings. A node that several branches share
-   * is written once per path that reaches it. A tree that cannot be written gives no bytes.
+   * is written once per path that reaches it. A tree whose bytes would cost more than a read
+   * may spend is refused with `OTS_EXPANSION_BUDGET_EXCEEDED`. A tree that cannot be written
+   * gives no bytes.
    */
   serializeToBytes(): Uint8Array<ArrayBuffer> {
     const ctx = new StreamSerializationContext();
-    this.#serialize(ctx, 0);
+    this.#serialize(ctx, 0, new Expansion());
     return ctx.getOutput();
   }
 
-  #serialize(ctx: StreamSerializationContext, depth: number): void {
+  /** Charges what reading this node's own attestations and operations is charged, before any of that work. */
+  #chargeNode(spent: Expansion): void {
+    spent.charge(this.#attestations.size * NODE_COST + this.#ops.size * (this.#msg.length + NODE_COST));
+  }
+
+  #serialize(ctx: StreamSerializationContext, depth: number, spent: Expansion): void {
     checkDepth(depth);
-    const attestations = [...this.#attestations.values()].sort(compareAttestations);
-    const branches = [...this.#ops.values()].sort((a, b) => compareOps(a.op, b.op));
-    const total = attestations.length + branches.length;
+    const total = this.#attestations.size + this.#ops.size;
     if (total === 0) {
       throw new EmptyTimestampError('an empty timestamp cannot be serialized');
     }
+    this.#chargeNode(spent);
+    const attestations = [...this.#attestations.values()].sort(compareAttestations);
+    const branches = [...this.#ops.values()].sort((a, b) => compareOps(a.op, b.op));
     let index = 0;
     for (const attestation of attestations) {
       if (index < total - 1) ctx.writeByte(0xff);
@@ -318,7 +337,8 @@ export class Timestamp {
     for (const { op, stamp } of branches) {
       if (index < total - 1) ctx.writeByte(0xff);
       writeOp(ctx, op);
-      stamp.#serialize(ctx, depth + 1);
+      spent.charge(stamp.#msg.length);
+      stamp.#serialize(ctx, depth + 1, spent);
       index++;
     }
   }
@@ -385,6 +405,11 @@ export class Timestamp {
   #merge(other: Timestamp, depth: number, changes: Changes): void {
     checkDepth(depth);
     changes.charge(NODE_COST);
+    // Nothing to add, but the walk still counts: depth and budget hold as in any other merge.
+    if (this === other) {
+      for (const { stamp } of this.#ops.values()) stamp.#merge(stamp, depth + 1, changes);
+      return;
+    }
     if (!bytesEqual(this.#msg, other.#msg)) {
       throw new MergeError('cannot merge timestamps for different messages');
     }
@@ -403,29 +428,52 @@ export class Timestamp {
     }
   }
 
-  /** All attestations in the tree with their node's msg (no data loss). */
+  /**
+   * All attestations in the tree with their node's msg (no data loss), once per path that
+   * reaches them. A tree that costs more than a read may spend is refused with `OTS_EXPANSION_BUDGET_EXCEEDED`.
+   */
   allAttestations(): Array<{ msg: Uint8Array<ArrayBuffer>; attestation: Attestation }> {
     const result: Array<{ msg: Uint8Array<ArrayBuffer>; attestation: Attestation }> = [];
-    this.#walk((node) => {
-      for (const attestation of node.#attestations.values()) {
-        result.push({ msg: node.msg, attestation: copyAttestation(attestation) });
-      }
-    }, 0);
+    this.#walk(
+      (node) => {
+        for (const attestation of node.#attestations.values()) {
+          result.push({ msg: node.msg, attestation: copyAttestation(attestation) });
+        }
+      },
+      0,
+      new Expansion(),
+    );
     return result;
   }
 
-  /** Calls `visit` on this node and on every node below it, once per path that reaches it. */
-  #walk(visit: (node: Timestamp) => void, depth: number): void {
+  /**
+   * Calls `visit` on this node and on every node below it, once per path that reaches it,
+   * charging what writing the same path is charged.
+   */
+  #walk(visit: (node: Timestamp) => void, depth: number, spent: Expansion): void {
     checkDepth(depth);
+    this.#chargeNode(spent);
     visit(this);
     for (const { stamp } of this.#ops.values()) {
-      stamp.#walk(visit, depth + 1);
+      spent.charge(stamp.#msg.length);
+      stamp.#walk(visit, depth + 1, spent);
     }
   }
 
-  /** All attestations in the tree (without the associated msg). */
+  /**
+   * All attestations in the tree (without the associated msg), once per path that reaches
+   * them. A tree that costs more than a read may spend is refused with `OTS_EXPANSION_BUDGET_EXCEEDED`.
+   */
   getAttestations(): Attestation[] {
-    return this.allAttestations().map((entry) => entry.attestation);
+    const result: Attestation[] = [];
+    this.#walk(
+      (node) => {
+        for (const attestation of node.#attestations.values()) result.push(copyAttestation(attestation));
+      },
+      0,
+      new Expansion(),
+    );
+    return result;
   }
 
   /** True if the tree holds at least one Bitcoin attestation. Checks presence only, not cryptography. */
@@ -457,12 +505,19 @@ export class Timestamp {
     }
   }
 
-  /** The messages of the tree's leaves (nodes with no ops). */
+  /**
+   * The messages of the tree's leaves (nodes with no ops), once per path that reaches them.
+   * A tree that costs more than a read may spend is refused with `OTS_EXPANSION_BUDGET_EXCEEDED`.
+   */
   allTips(): Uint8Array<ArrayBuffer>[] {
     const tips: Uint8Array<ArrayBuffer>[] = [];
-    this.#walk((node) => {
-      if (node.#ops.size === 0) tips.push(node.msg);
-    }, 0);
+    this.#walk(
+      (node) => {
+        if (node.#ops.size === 0) tips.push(node.msg);
+      },
+      0,
+      new Expansion(),
+    );
     return tips;
   }
 

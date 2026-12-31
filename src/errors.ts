@@ -36,6 +36,7 @@ export type KnownCode =
   | 'OTS_EMPTY_TIMESTAMP'
   | 'OTS_MERGE_FAILED'
   | 'OTS_MERGE_BUDGET_EXCEEDED'
+  | 'OTS_EXPANSION_BUDGET_EXCEEDED'
   | 'OTS_TIMESTAMP_CYCLE'
   | 'OTS_EMPTY_MERKLE_TREE'
   | 'OTS_WEAK_HASH'
@@ -180,6 +181,15 @@ export class MergeError extends OtsError {
 export class MergeBudgetError extends OtsError {
   override readonly name = 'MergeBudgetError';
   override readonly code = 'OTS_MERGE_BUDGET_EXCEEDED';
+}
+
+/**
+ * Writing or listing the tree would take more than reading its bytes may: nodes that several
+ * branches share count once per path, or the tree holds more than one read admits.
+ */
+export class ExpansionBudgetError extends OtsError {
+  override readonly name = 'ExpansionBudgetError';
+  override readonly code = 'OTS_EXPANSION_BUDGET_EXCEEDED';
 }
 
 /** A branch would point at one of its own ancestors: the tree would never end. */

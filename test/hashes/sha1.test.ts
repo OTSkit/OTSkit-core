@@ -15,38 +15,38 @@ describe('sha1', () => {
   it('"abc"', () => {
     expect(hex('abc')).toBe('a9993e364706816aba3e25717850c26c9cd0d89d');
   });
-  it('mensaje de 448 bits (RFC 3174)', () => {
+  it('a 448-bit message (RFC 3174)', () => {
     expect(hex('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')).toBe(
       '84983e441c3bd26ebaae4aa1f95129e5e54670f1',
     );
   });
-  it('siempre devuelve 20 bytes', () => {
+  it('always returns 20 bytes', () => {
     expect(sha1(new Uint8Array([1, 2, 3])).length).toBe(20);
   });
-  it.each([55, 56, 57, 63, 64, 65, 119, 120])('longitud frontera de bloque: %i bytes', (n) => {
+  it.each([55, 56, 57, 63, 64, 65, 119, 120])('block boundary length: %i bytes', (n) => {
     const msg = new Uint8Array(n).map((_, i) => (i * 7) & 0xff);
     expect(bytesToHex(sha1(msg))).toBe(createHash('sha1').update(msg).digest('hex'));
   });
-  it('coincide con node:crypto para entradas aleatorias (property)', () => {
+  it('agrees with node:crypto on random input (property)', () => {
     fc.assert(
       fc.property(fc.uint8Array({ maxLength: 260 }), (msg) => {
         expect(bytesToHex(sha1(msg))).toBe(createHash('sha1').update(msg).digest('hex'));
       }),
     );
   });
-  it('no muta la entrada y devuelve un array nuevo cada vez', () => {
+  it('does not change the input and returns a new array each time', () => {
     const msg = new Uint8Array([1, 2, 3]);
     const copy = msg.slice();
     expect(sha1(msg)).not.toBe(sha1(msg));
     expect(Array.from(msg)).toEqual(Array.from(copy));
   });
 
-  it('hashing a document does not make another copy of it (R9)', () => {
+  it('hashing a document does not make another copy of it', () => {
     const document = new Uint8Array(2 ** 20);
     expect(largestUint8ArrayMadeBy(() => sha1(document))).toBeLessThanOrEqual(128);
   });
 
-  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer (R9)', (length) => {
+  it.each(BOUNDARY_LENGTHS)('hashes %i bytes that sit in the middle of a larger buffer', (length) => {
     const msg = viewInsideBuffer(length);
     expect(bytesToHex(sha1(msg))).toBe(createHash('sha1').update(msg).digest('hex'));
   });

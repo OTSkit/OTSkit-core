@@ -344,6 +344,7 @@ for people and may change in any release.
 | `OTS_EMPTY_TIMESTAMP` | A node with no attestations and no branches cannot be written |
 | `OTS_MERGE_FAILED` | The other value is not a `Timestamp`, or its message is not the same |
 | `OTS_MERGE_BUDGET_EXCEEDED` | The merge would build far more than a read may: the other tree repeats shared nodes along millions of paths |
+| `OTS_EXPANSION_BUDGET_EXCEEDED` | Writing or listing the tree would cost more than reading its bytes may: it repeats shared nodes along too many paths, or holds more than one read admits |
 | `OTS_TIMESTAMP_CYCLE` | A branch would lead back to one of its own ancestors |
 | `OTS_EMPTY_MERKLE_TREE` | `makeMerkleTree` got an empty list |
 | `OTS_WEAK_HASH` | A new proof with SHA-1 or RIPEMD-160 without the explicit option |
@@ -378,7 +379,13 @@ and the third a bug here. Read `.code` on whatever you catch.
   limit and reads them.
 - **Shared nodes.** A node that several branches reach is written once per path, and
   `allAttestations()`, `getAttestations()` and `allTips()` list it once per path too: the
-  same as the copy read back from those bytes.
+  same as the copy read back from those bytes. A batch that pairs a node with itself or
+  with one of its own branches, round after round, doubles the paths each time.
+- **Cost of writing and listing.** Writing a tree and those three listings are charged what
+  reading the written bytes is charged, against the same 64 MiB. Over it they are refused
+  with `OTS_EXPANSION_BUDGET_EXCEEDED` and give nothing, so whatever is written can be read
+  back, and a tree that was read can always be written and listed. `hasBitcoinAttestation()`
+  and `equals()` look at each node once and have no such limit.
 - **Stability.** The exported names, their signatures and the meaning of each error code
   follow [semantic versioning](https://semver.org). A minor version may add error codes, and
   the type of `code` admits them, so keep a `default` branch when you switch on it. The eight
